@@ -1,0 +1,5 @@
+minimumReleaseAgeExclude:
+  - jsdom@31.1.0
+  - lru-cache@11.6.0
+overrides:
+  zod: ^4.6.7

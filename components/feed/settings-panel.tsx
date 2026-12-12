@@ -1086,34 +1086,38 @@ export function SettingsPanel() {
                 </div>
               </Field>
               
-              <Field className="flex items-center justify-between gap-4">
-                <div className="flex-1">
-                  <FieldLabel className="mb-0">Modo compacto</FieldLabel>
-                  <FieldDescription>
+              <Field orientation="horizontal" className="items-center justify-between gap-4">
+                <div className="flex-1 min-w-0 space-y-1">
+                  <FieldLabel htmlFor="settings-compact-mode" className="mb-0 cursor-pointer">Modo compacto</FieldLabel>
+                  <FieldDescription id="settings-compact-mode-desc">
                     Muestra más publicaciones con menos espacio
                   </FieldDescription>
                 </div>
-                <Switch 
+                <Switch
+                  id="settings-compact-mode"
+                  aria-describedby="settings-compact-mode-desc"
                   checked={settings.compactMode}
                   onCheckedChange={(compactMode) => updateSettings({ compactMode })}
-                  className="flex-shrink-0"
+                  className="shrink-0"
                 />
               </Field>
               
-              <Field className="flex items-center justify-between gap-4">
-                <div className="flex-1">
-                  <FieldLabel className="mb-0 flex items-center gap-2">
+              <Field orientation="horizontal" className="items-center justify-between gap-4">
+                <div className="flex-1 min-w-0 space-y-1">
+                  <FieldLabel htmlFor="settings-show-external-media" className="mb-0 flex items-center gap-2 cursor-pointer">
                     <Image className="h-4 w-4" />
                     Mostrar multimedia
                   </FieldLabel>
-                  <FieldDescription>
+                  <FieldDescription id="settings-show-external-media-desc">
                     Carga imágenes y videos en el feed
                   </FieldDescription>
                 </div>
-                <Switch 
+                <Switch
+                  id="settings-show-external-media"
+                  aria-describedby="settings-show-external-media-desc"
                   checked={settings.showExternalMedia}
                   onCheckedChange={(showExternalMedia) => updateSettings({ showExternalMedia })}
-                  className="flex-shrink-0"
+                  className="shrink-0"
                 />
               </Field>
             </FieldGroup>
@@ -1122,20 +1126,22 @@ export function SettingsPanel() {
           {/* Notifications Tab */}
           <TabsContent value="notifications" className="mt-4 space-y-6">
             <FieldGroup>
-              <Field className="flex items-center justify-between gap-4">
-                <div className="flex-1">
-                  <FieldLabel className="mb-0 flex items-center gap-2">
+              <Field orientation="horizontal" className="items-center justify-between gap-4">
+                <div className="flex-1 min-w-0 space-y-1">
+                  <FieldLabel htmlFor="settings-notifications-enabled" className="mb-0 flex items-center gap-2 cursor-pointer">
                     <Bell className="h-4 w-4" />
                     Notificaciones
                   </FieldLabel>
-                  <FieldDescription>
+                  <FieldDescription id="settings-notifications-enabled-desc">
                     Recibe alertas de nuevo contenido
                   </FieldDescription>
                 </div>
-                <Switch 
+                <Switch
+                  id="settings-notifications-enabled"
+                  aria-describedby="settings-notifications-enabled-desc"
                   checked={settings.notificationsEnabled}
                   onCheckedChange={(notificationsEnabled) => updateSettings({ notificationsEnabled })}
-                  className="flex-shrink-0"
+                  className="shrink-0"
                 />
               </Field>
               

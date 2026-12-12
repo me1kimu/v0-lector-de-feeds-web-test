@@ -1,6 +1,34 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { JSDOM } from 'jsdom'
 import type { FeedItem, FeedSource, MediaAttachment } from '@/lib/types'
+
+function decodeHtmlEntities(text: string): string {
+  return text
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => {
+      const code = Number.parseInt(hex, 16)
+      return Number.isFinite(code) ? String.fromCodePoint(code) : ''
+    })
+    .replace(/&#(\d+);/g, (_, dec) => {
+      const code = Number.parseInt(dec, 10)
+      return Number.isFinite(code) ? String.fromCodePoint(code) : ''
+    })
+}
+
+function htmlToPlainText(html: string): string {
+  return decodeHtmlEntities(
+    html
+      .replace(/<br\s*\/?>/gi, '\n')
+      .replace(/<\/(p|div|li|blockquote)>/gi, '\n')
+      .replace(/<[^>]+>/g, '')
+  )
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+}
 
 interface MastodonStatus {
   id: string
@@ -210,7 +238,7 @@ export async function POST(request: NextRequest) {
         sourceId: source.id,
         sourceType: 'mastodon',
         sourceName: source.name,
-        content: new JSDOM(actualStatus.content).window.document.body.textContent || '',
+        content: htmlToPlainText(actualStatus.content),
         contentHtml: actualStatus.content,
         author: {
           name: actualStatus.account.display_name || actualStatus.account.username,

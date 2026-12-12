@@ -6,7 +6,7 @@ import { es } from 'date-fns/locale'
 import { cn } from '@/lib/utils'
 import type { FeedItem } from '@/lib/types'
 import { useFeedStore } from '@/lib/store'
-import DOMPurify from 'isomorphic-dompurify'
+import DOMPurify from 'dompurify'
 import { 
   Heart, 
   Repeat2, 
@@ -130,6 +130,11 @@ export function FeedCard({ item, compact = false }: FeedCardProps) {
   const [expanded, setExpanded] = useState(false)
   const [fullContent, setFullContent] = useState<string | null>(item.fullContent || null)
   const [loadingContent, setLoadingContent] = useState(false)
+  const [isMounted, setIsMounted] = useState(false)
+
+  useEffect(() => {
+    setIsMounted(true)
+  }, [])
   
   const source = sources.find(s => s.id === item.sourceId)
   const showMedia = settings.showExternalMedia && item.media && item.media.length > 0
@@ -346,12 +351,12 @@ export function FeedCard({ item, compact = false }: FeedCardProps) {
           {expanded && (fullContent || item.fullContent) ? (
             // Show full content when expanded
             <div 
-              dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(fullContent || item.fullContent || '') }}
+              dangerouslySetInnerHTML={{ __html: isMounted ? DOMPurify.sanitize(fullContent || item.fullContent || '') : '' }}
               className="prose prose-sm dark:prose-invert max-w-none prose-a:text-primary prose-a:no-underline hover:prose-a:underline prose-p:text-foreground prose-p:my-2 prose-span:text-foreground prose-div:text-foreground prose-headings:text-foreground prose-headings:mt-4 prose-headings:mb-2 prose-img:rounded-lg prose-img:my-4 prose-img:max-h-80 prose-img:w-auto prose-img:object-contain prose-blockquote:border-l-primary prose-blockquote:text-muted-foreground prose-li:text-foreground"
             />
           ) : item.contentHtml ? (
             <div 
-              dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(item.contentHtml) }}
+              dangerouslySetInnerHTML={{ __html: isMounted ? DOMPurify.sanitize(item.contentHtml) : '' }}
               className="prose prose-sm dark:prose-invert max-w-none prose-a:text-primary prose-a:no-underline hover:prose-a:underline prose-p:text-foreground prose-p:m-0 prose-span:text-foreground prose-div:text-foreground [&_*]:text-foreground [&_img]:max-h-80 [&_img]:w-auto [&_img]:object-contain [&_img]:rounded-lg"
             />
           ) : (

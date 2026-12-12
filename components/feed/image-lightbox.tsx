@@ -130,7 +130,7 @@ export function ImageLightbox({
       {/* Stage wrapper — clicking blank backdrop area closes */}
       <div
         ref={stageRef}
-        className="relative flex h-full w-full items-center justify-center p-4 sm:p-10"
+        className="relative flex h-full w-full min-h-0 items-center justify-center px-4 py-14 sm:px-16 sm:py-12"
       >
         {hasMultiple && (
           <Button
@@ -148,14 +148,16 @@ export function ImageLightbox({
           </Button>
         )}
 
-        <figure className="flex max-h-full max-w-full flex-col items-center justify-center gap-3">
-          <img
-            src={currentImage.src}
-            alt={currentImage.alt || ''}
-            className="block max-h-[calc(100dvh-6rem)] max-w-[calc(100dvw-2rem)] sm:max-w-[calc(100dvw-7rem)] rounded-md object-contain shadow-2xl select-none"
-          />
+        <figure className="pointer-events-none flex h-full w-full min-h-0 flex-col items-center justify-center gap-3">
+          <div className="pointer-events-none flex min-h-0 w-full flex-initial items-center justify-center overflow-hidden">
+            <img
+              src={currentImage.src}
+              alt={currentImage.alt || ''}
+              className="pointer-events-auto block max-h-full max-w-full h-auto w-auto rounded-md object-contain shadow-2xl select-none"
+            />
+          </div>
           {currentImage.alt && (
-            <figcaption className="max-w-2xl rounded-md bg-black/65 px-3 py-1.5 text-center text-xs sm:text-sm text-white/90 backdrop-blur-sm line-clamp-3">
+            <figcaption className="pointer-events-auto shrink-0 max-h-[25dvh] max-w-2xl overflow-y-auto overscroll-contain rounded-lg bg-black/75 px-3.5 py-2 text-center text-xs sm:text-sm leading-relaxed text-white/95 backdrop-blur-sm">
               {currentImage.alt}
             </figcaption>
           )}

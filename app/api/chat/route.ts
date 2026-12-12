@@ -8,6 +8,7 @@ import {
 } from 'ai'
 import { createGoogleGenerativeAI } from '@ai-sdk/google'
 import { createOpenAI } from '@ai-sdk/openai'
+import { aiAssistantFlag } from '@/flags'
 
 // Create OpenRouter provider for free models
 // Uses chat completions endpoint for OpenAI compatibility
@@ -228,6 +229,13 @@ async function selectWorkingModel(preferOllama: boolean): Promise<{ model: Langu
 export const maxDuration = 30
 
 export async function POST(req: Request) {
+  if (!(await aiAssistantFlag())) {
+    return new Response(
+      JSON.stringify({ error: 'El asistente IA está desactivado.' }),
+      { status: 403, headers: { 'Content-Type': 'application/json' } }
+    )
+  }
+
   const bodyText = await req.text()
   console.log('[v0] Chat API received body:', bodyText.substring(0, 200) + '...')
   const { messages, feedItems, useOllama } = JSON.parse(bodyText)

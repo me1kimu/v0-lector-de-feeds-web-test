@@ -29,9 +29,10 @@ interface SidebarProps {
   collapsed?: boolean
   onToggleCollapse?: () => void
   onOpenChat?: () => void
+  showAiAssistant?: boolean
 }
 
-export function Sidebar({ collapsed = false, onOpenChat }: SidebarProps) {
+export function Sidebar({ collapsed = false, onOpenChat, showAiAssistant = false }: SidebarProps) {
   const { 
     sources, 
     activeFilter, 
@@ -75,24 +76,26 @@ export function Sidebar({ collapsed = false, onOpenChat }: SidebarProps) {
       </div>
       
       {/* AI Assistant Button */}
-      <div className="p-3 border-b border-border">
-        <Button 
-          variant="outline" 
-          size="sm" 
-          onClick={onOpenChat}
-          className={cn(
-            'w-full justify-start gap-2 bg-gradient-to-r from-primary/10 to-purple-500/10 border-primary/20 hover:border-primary/40 hover:bg-primary/15',
-            collapsed && 'px-0 justify-center'
-          )}
-        >
-          <Sparkles className="h-4 w-4 text-primary" />
-          {!collapsed && (
-            <span className="bg-gradient-to-r from-primary to-purple-500 bg-clip-text text-transparent font-medium">
-              Asistente IA
-            </span>
-          )}
-        </Button>
-      </div>
+      {showAiAssistant && (
+        <div className="p-3 border-b border-border">
+          <Button 
+            variant="outline" 
+            size="sm" 
+            onClick={onOpenChat}
+            className={cn(
+              'w-full justify-start gap-2 bg-gradient-to-r from-primary/10 to-purple-500/10 border-primary/20 hover:border-primary/40 hover:bg-primary/15',
+              collapsed && 'px-0 justify-center'
+            )}
+          >
+            <Sparkles className="h-4 w-4 text-primary" />
+            {!collapsed && (
+              <span className="bg-gradient-to-r from-primary to-purple-500 bg-clip-text text-transparent font-medium">
+                Asistente IA
+              </span>
+            )}
+          </Button>
+        </div>
+      )}
       
       {/* Actions */}
       <div className={cn('flex gap-2 p-3 border-b border-border', collapsed ? 'flex-col' : '')}>

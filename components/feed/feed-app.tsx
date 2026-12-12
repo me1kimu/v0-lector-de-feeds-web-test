@@ -15,7 +15,11 @@ import { Progress } from '@/components/ui/progress'
 import { Badge } from '@/components/ui/badge'
 import { WifiOff } from 'lucide-react'
 
-export function FeedApp() {
+interface FeedAppProps {
+  aiAssistantEnabled?: boolean
+}
+
+export function FeedApp({ aiAssistantEnabled = false }: FeedAppProps) {
   const { initialize, isLoading, refreshAllSources, notificationsOpen, setNotificationsOpen, refreshProgress } = useFeedStore()
   const { isOnline, isRegistered } = useServiceWorker()
   const [sidebarOpen, setSidebarOpen] = useState(false)
@@ -59,7 +63,10 @@ export function FeedApp() {
       
       {/* Sidebar - desktop */}
       <div className="hidden lg:flex h-full">
-        <Sidebar onOpenChat={() => setChatOpen(true)} />
+        <Sidebar
+          showAiAssistant={aiAssistantEnabled}
+          onOpenChat={aiAssistantEnabled ? () => setChatOpen(true) : undefined}
+        />
       </div>
       
       {/* Sidebar - mobile */}
@@ -67,7 +74,10 @@ export function FeedApp() {
         'fixed inset-y-0 left-0 z-50 lg:hidden transition-transform duration-200',
         sidebarOpen ? 'translate-x-0' : '-translate-x-full'
       )}>
-        <Sidebar onOpenChat={() => { setChatOpen(true); setSidebarOpen(false); }} />
+        <Sidebar
+          showAiAssistant={aiAssistantEnabled}
+          onOpenChat={aiAssistantEnabled ? () => { setChatOpen(true); setSidebarOpen(false); } : undefined}
+        />
       </div>
       
       {/* Main content */}
@@ -105,7 +115,9 @@ export function FeedApp() {
       <NotificationsPanel open={notificationsOpen} onOpenChange={setNotificationsOpen} />
       
       {/* AI Chatbot */}
-      <FeedChatbot open={chatOpen} onOpenChange={setChatOpen} />
+      {aiAssistantEnabled && (
+        <FeedChatbot open={chatOpen} onOpenChange={setChatOpen} />
+      )}
       
       {/* Offline indicator */}
       {!isOnline && (

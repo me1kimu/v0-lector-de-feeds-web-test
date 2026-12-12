@@ -3,6 +3,7 @@ import { Geist, Geist_Mono } from 'next/font/google'
 import { Analytics } from '@vercel/analytics/next'
 import { LoggerProvider } from '@/components/logger-provider'
 import { LogMonitor } from '@/components/log-monitor'
+import { VercelToolbar } from '@vercel/toolbar/next'
 import './globals.css'
 
 const _geist = Geist({ subsets: ["latin"] });
@@ -55,6 +56,7 @@ export default function RootLayout({
         <LoggerProvider />
         {children}
         {process.env.NODE_ENV === 'development' && <LogMonitor />}
+        {process.env.NODE_ENV === 'development' && <VercelToolbar />}
         {process.env.NODE_ENV === 'production' && <Analytics />}
       </body>
     </html>

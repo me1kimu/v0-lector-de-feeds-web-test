@@ -7,6 +7,7 @@ import { cn } from '@/lib/utils'
 import type { FeedItem } from '@/lib/types'
 import { useFeedStore } from '@/lib/store'
 import DOMPurify from 'dompurify'
+import { ImageLightbox, type LightboxImage } from './image-lightbox'
 import { 
   Heart, 
   Repeat2, 
@@ -131,6 +132,10 @@ export function FeedCard({ item, compact = false }: FeedCardProps) {
   const [fullContent, setFullContent] = useState<string | null>(item.fullContent || null)
   const [loadingContent, setLoadingContent] = useState(false)
   const [isMounted, setIsMounted] = useState(false)
+  const [lightbox, setLightbox] = useState<{
+    images: LightboxImage[]
+    initialIndex: number
+  } | null>(null)
 
   useEffect(() => {
     setIsMounted(true)
@@ -138,6 +143,54 @@ export function FeedCard({ item, compact = false }: FeedCardProps) {
   
   const source = sources.find(s => s.id === item.sourceId)
   const showMedia = settings.showExternalMedia && item.media && item.media.length > 0
+
+  const galleryMedia = (item.media || []).filter(
+    (media) => media.type !== 'video' && !imageError[media.url]
+  )
+
+  const openMediaAt = (clickedMedia: NonNullable<FeedItem['media']>[number]) => {
+    const images: LightboxImage[] = galleryMedia
+      .map((media) => ({
+        src: getMediaSrc(media.url || media.previewUrl),
+        alt: media.alt || item.title || undefined,
+      }))
+      .filter((entry) => Boolean(entry.src))
+
+    const idx = galleryMedia.indexOf(clickedMedia)
+    if (images.length > 0) {
+      setLightbox({
+        images,
+        initialIndex: idx >= 0 ? idx : 0,
+      })
+    }
+  }
+
+  const handleContentClick = (event: React.MouseEvent<HTMLDivElement>) => {
+    const target = event.target
+    if (!(target instanceof HTMLImageElement)) return
+    if (target.closest('a')) return
+
+    const container = event.currentTarget
+    const imgs = Array.from(container.querySelectorAll('img')).filter(
+      (img) => !img.closest('a')
+    )
+    const images: LightboxImage[] = imgs
+      .map((img) => ({
+        src: img.currentSrc || img.getAttribute('src') || img.src,
+        alt: img.alt || item.title || undefined,
+      }))
+      .filter((entry) => Boolean(entry.src))
+
+    const clickedSrc = target.currentSrc || target.getAttribute('src') || target.src
+    const clickedIndex = imgs.indexOf(target)
+    if (images.length > 0) {
+      event.preventDefault()
+      setLightbox({
+        images,
+        initialIndex: clickedIndex >= 0 ? clickedIndex : Math.max(0, images.findIndex((img) => img.src === clickedSrc)),
+      })
+    }
+  }
 
   const getMediaSrc = (url?: string) => {
     if (!url) return ''
@@ -343,6 +396,7 @@ export function FeedCard({ item, compact = false }: FeedCardProps) {
         
         {/* Content */}
         <div 
+          onClick={handleContentClick}
           className={cn(
             'mt-2 text-foreground leading-relaxed',
             compact && !expanded && 'line-clamp-3'
@@ -352,12 +406,12 @@ export function FeedCard({ item, compact = false }: FeedCardProps) {
             // Show full content when expanded
             <div 
               dangerouslySetInnerHTML={{ __html: isMounted ? DOMPurify.sanitize(fullContent || item.fullContent || '') : '' }}
-              className="prose prose-sm dark:prose-invert max-w-none prose-a:text-primary prose-a:no-underline hover:prose-a:underline prose-p:text-foreground prose-p:my-2 prose-span:text-foreground prose-div:text-foreground prose-headings:text-foreground prose-headings:mt-4 prose-headings:mb-2 prose-img:rounded-lg prose-img:my-4 prose-img:max-h-80 prose-img:w-auto prose-img:object-contain prose-blockquote:border-l-primary prose-blockquote:text-muted-foreground prose-li:text-foreground"
+              className="prose prose-sm dark:prose-invert max-w-none prose-a:text-primary prose-a:no-underline hover:prose-a:underline prose-p:text-foreground prose-p:my-2 prose-span:text-foreground prose-div:text-foreground prose-headings:text-foreground prose-headings:mt-4 prose-headings:mb-2 prose-img:rounded-lg prose-img:my-4 prose-img:max-h-80 prose-img:w-auto prose-img:object-contain [&_img]:cursor-zoom-in prose-blockquote:border-l-primary prose-blockquote:text-muted-foreground prose-li:text-foreground"
             />
           ) : item.contentHtml ? (
             <div 
               dangerouslySetInnerHTML={{ __html: isMounted ? DOMPurify.sanitize(item.contentHtml) : '' }}
-              className="prose prose-sm dark:prose-invert max-w-none prose-a:text-primary prose-a:no-underline hover:prose-a:underline prose-p:text-foreground prose-p:m-0 prose-span:text-foreground prose-div:text-foreground [&_*]:text-foreground [&_img]:max-h-80 [&_img]:w-auto [&_img]:object-contain [&_img]:rounded-lg"
+              className="prose prose-sm dark:prose-invert max-w-none prose-a:text-primary prose-a:no-underline hover:prose-a:underline prose-p:text-foreground prose-p:m-0 prose-span:text-foreground prose-div:text-foreground [&_*]:text-foreground [&_img]:max-h-80 [&_img]:w-auto [&_img]:object-contain [&_img]:rounded-lg [&_img]:cursor-zoom-in"
             />
           ) : (
             <p className="whitespace-pre-wrap">{item.content}</p>
@@ -419,13 +473,24 @@ export function FeedCard({ item, compact = false }: FeedCardProps) {
                     poster={getMediaSrc(media.previewUrl)}
                   />
                 ) : (
-                  <img
-                    src={getMediaSrc(media.previewUrl || media.url)}
-                    alt={media.alt || ''}
-                    className="absolute inset-0 w-full h-full object-cover"
-                    loading="lazy"
-                    onError={() => setImageError(prev => ({ ...prev, [media.url]: true }))}
-                  />
+                  <button
+                    type="button"
+                    onClick={() => openMediaAt(media)}
+                    aria-label={
+                      media.alt
+                        ? `Ver imagen en pantalla completa: ${media.alt}`
+                        : 'Ver imagen en pantalla completa'
+                    }
+                    className="group/img absolute inset-0 block w-full h-full cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                  >
+                    <img
+                      src={getMediaSrc(media.previewUrl || media.url)}
+                      alt={media.alt || ''}
+                      className="h-full w-full object-cover transition-transform duration-200 group-hover/img:scale-[1.01]"
+                      loading="lazy"
+                      onError={() => setImageError(prev => ({ ...prev, [media.url]: true }))}
+                    />
+                  </button>
                 )}
               </div>
             ))}
@@ -483,6 +548,14 @@ export function FeedCard({ item, compact = false }: FeedCardProps) {
           </div>
         )}
       </CardContent>
+
+      {lightbox && (
+        <ImageLightbox
+          images={lightbox.images}
+          initialIndex={lightbox.initialIndex}
+          onClose={() => setLightbox(null)}
+        />
+      )}
     </Card>
   )
 }

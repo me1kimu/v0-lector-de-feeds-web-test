@@ -18,12 +18,12 @@ import {
   MoreHorizontal,
   ImageOff,
   Twitter,
-  Camera,
   Play,
   ChevronDown,
   ChevronUp,
   Loader2
 } from 'lucide-react'
+import { InstagramIcon } from '@/components/icons/instagram-icon'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -41,7 +41,7 @@ const sourceIcons = {
   bluesky: <CloudSun className="h-3 w-3" />,
   youtube: <Play className="h-3 w-3" />,
   pixelfed: <Rss className="h-3 w-3" />,
-  instagram: <Camera className="h-3 w-3" />,
+  instagram: <InstagramIcon className="h-3 w-3" />,
   twitter: <Twitter className="h-3 w-3" />,
   inkbunny: <Rss className="h-3 w-3" />,
   finance: <Rss className="h-3 w-3" />

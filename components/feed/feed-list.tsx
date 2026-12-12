@@ -5,6 +5,7 @@ import { useFeedStore } from '@/lib/store'
 import { FeedCard } from './feed-card'
 import { Empty, EmptyDescription, EmptyMedia, EmptyTitle, EmptyHeader } from '@/components/ui/empty'
 import { Spinner } from '@/components/ui/spinner'
+import { ScrollArea } from '@/components/ui/scroll-area'
 import { Rss, RefreshCw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 
@@ -16,8 +17,6 @@ export function FeedList() {
     isLoading, 
     itemsLoading,
     settings,
-    activeFilter,
-    activeSourceId,
     refreshAllSources,
     setSettingsOpen
   } = useFeedStore()
@@ -39,16 +38,6 @@ export function FeedList() {
       intervals.forEach(clearInterval)
     }
   }, [sources])
-  
-  const activeSource = activeSourceId 
-    ? sources.find(s => s.id === activeSourceId) 
-    : null
-  
-  const title = activeSource 
-    ? activeSource.name 
-    : activeFilter === 'all' 
-      ? 'Todos los feeds' 
-      : activeFilter.charAt(0).toUpperCase() + activeFilter.slice(1)
   
   if (sources.length === 0) {
     return (
@@ -72,29 +61,9 @@ export function FeedList() {
   }
   
   return (
-    <div className="flex-1 flex flex-col overflow-hidden">
-      {/* Header */}
-      <header className="flex-shrink-0 flex items-center justify-between px-6 py-4 border-b border-border bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
-        <div>
-          <h2 className="text-xl font-semibold text-foreground">{title}</h2>
-          <p className="text-sm text-muted-foreground">
-            {items.length} elemento{items.length !== 1 ? 's' : ''}
-          </p>
-        </div>
-        
-        <Button 
-          variant="outline" 
-          size="sm" 
-          onClick={refreshAllSources}
-          disabled={itemsLoading}
-        >
-          <RefreshCw className={`h-4 w-4 mr-2 ${itemsLoading ? 'animate-spin' : ''}`} />
-          Actualizar
-        </Button>
-      </header>
-      
+    <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
       {/* Feed */}
-      <div className="flex-1 overflow-y-auto">
+      <ScrollArea className="flex-1 min-h-0 w-full">
         {(isLoading || itemsLoading) && items.length === 0 ? (
           <div className="flex items-center justify-center py-12">
             <Spinner className="h-8 w-8 text-primary" />
@@ -128,7 +97,7 @@ export function FeedList() {
             ))}
           </div>
         )}
-      </div>
+      </ScrollArea>
     </div>
   )
 }

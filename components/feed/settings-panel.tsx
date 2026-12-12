@@ -62,7 +62,6 @@ import {
   Eye,
   EyeOff,
   Twitter,
-  Camera,
   Pencil,
   Check,
   X,

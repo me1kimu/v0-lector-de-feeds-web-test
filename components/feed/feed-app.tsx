@@ -81,7 +81,7 @@ export function FeedApp({ aiAssistantEnabled = false }: FeedAppProps) {
       </div>
       
       {/* Main content */}
-      <main className="flex-1 flex flex-col min-w-0">
+      <main className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden">
         <Header 
           showMenuButton={true}
           onMenuClick={() => setSidebarOpen(!sidebarOpen)} 

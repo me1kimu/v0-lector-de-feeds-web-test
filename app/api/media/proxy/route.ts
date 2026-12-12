@@ -1,16 +1,61 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { lookup } from 'node:dns/promises'
+import { domainToASCII } from 'node:url'
 
-const ALLOWED_MEDIA_HOSTS = new Set([
-  'cdninstagram.com',
-  'fbcdn.net',
-])
+const ALLOWED_MEDIA_DOMAINS = ['cdninstagram.com', 'fbcdn.net']
 
-const CANONICAL_HOST_BY_HOST: Record<string, string> = {
-  'cdninstagram.com': 'cdninstagram.com',
-  'fbcdn.net': 'fbcdn.net',
+function isAllowedMediaHostname(hostname: string): boolean {
+  if (!/^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(hostname)) {
+    return false
+  }
+
+  return ALLOWED_MEDIA_DOMAINS.some(
+    (domain) => hostname === domain || hostname.endsWith(`.${domain}`)
+  )
 }
 
-function isAllowedMediaUrl(rawUrl: string): URL | null {
+function isPrivateIpv4(ip: string): boolean {
+  const parts = ip.split('.').map((part) => Number.parseInt(part, 10))
+  if (parts.length !== 4 || parts.some((part) => Number.isNaN(part) || part < 0 || part > 255)) {
+    return true
+  }
+  const [a, b] = parts
+  return (
+    a === 10 ||
+    a === 127 ||
+    (a === 169 && b === 254) ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 168) ||
+    a === 0
+  )
+}
+
+function isPrivateIpv6(ip: string): boolean {
+  const normalized = ip.trim().toLowerCase()
+  return (
+    normalized === '::1' ||
+    normalized === '::' ||
+    normalized.startsWith('fc') ||
+    normalized.startsWith('fd') ||
+    normalized.startsWith('fe80:')
+  )
+}
+
+async function assertPublicHost(hostname: string): Promise<boolean> {
+  try {
+    const results = await lookup(hostname, { all: true })
+    if (!results.length) return false
+    return !results.some(
+      (result) =>
+        (result.family === 4 && isPrivateIpv4(result.address)) ||
+        (result.family === 6 && isPrivateIpv6(result.address))
+    )
+  } catch {
+    return false
+  }
+}
+
+function parseAllowedMediaUrl(rawUrl: string): { url: URL; hostname: string } | null {
   try {
     const parsed = new URL(rawUrl)
 
@@ -26,13 +71,8 @@ function isAllowedMediaUrl(rawUrl: string): URL | null {
       return null
     }
 
-    const hostname = parsed.hostname.toLowerCase()
-    if (!ALLOWED_MEDIA_HOSTS.has(hostname)) {
-      return null
-    }
-
-    const canonicalHost = CANONICAL_HOST_BY_HOST[hostname]
-    if (!canonicalHost) {
+    const hostname = domainToASCII(parsed.hostname).toLowerCase()
+    if (!isAllowedMediaHostname(hostname)) {
       return null
     }
 
@@ -51,11 +91,11 @@ function isAllowedMediaUrl(rawUrl: string): URL | null {
       return null
     }
 
-    const safeUrl = new URL(`https://${canonicalHost}`)
+    const safeUrl = new URL(`https://${hostname}`)
     safeUrl.pathname = parsed.pathname
     safeUrl.search = parsed.search
 
-    return safeUrl
+    return { url: safeUrl, hostname }
   } catch {
     return null
   }
@@ -68,9 +108,14 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'Missing url parameter' }, { status: 400 })
   }
 
-  const parsedUrl = isAllowedMediaUrl(target)
-  if (!parsedUrl) {
+  const parsedTarget = parseAllowedMediaUrl(target)
+  if (!parsedTarget) {
     return NextResponse.json({ error: 'URL is not allowed' }, { status: 403 })
+  }
+
+  const isPublic = await assertPublicHost(parsedTarget.hostname)
+  if (!isPublic) {
+    return NextResponse.json({ error: 'URL host is not allowed' }, { status: 403 })
   }
 
   const upstreamHeaders = new Headers()
@@ -84,10 +129,19 @@ export async function GET(request: NextRequest) {
     upstreamHeaders.set('Range', range)
   }
 
-  const upstreamResponse = await fetch(parsedUrl.toString(), {
-    headers: upstreamHeaders,
-    redirect: 'manual',
-  })
+  let upstreamResponse: Response
+  try {
+    upstreamResponse = await fetch(parsedTarget.url.toString(), {
+      headers: upstreamHeaders,
+      redirect: 'error',
+      signal: AbortSignal.timeout(10000),
+    })
+  } catch (error) {
+    return NextResponse.json(
+      { error: error instanceof Error ? error.message : 'Upstream media request failed' },
+      { status: 502 }
+    )
+  }
 
   if (!upstreamResponse.ok && upstreamResponse.status !== 206) {
     return NextResponse.json(

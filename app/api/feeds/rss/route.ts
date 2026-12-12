@@ -1,8 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server'
 import Parser from 'rss-parser'
 import type { FeedItem, FeedSource, MediaAttachment } from '@/lib/types'
+import { logger } from '@/lib/logger'
 
 const parser = new Parser({
+  timeout: 10000,
+  headers: {
+    'User-Agent': 'FeedReader/1.0',
+    'Accept': 'application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9, */*;q=0.8',
+  },
   customFields: {
     item: [
       ['media:content', 'mediaContent'],
@@ -14,80 +20,145 @@ const parser = new Parser({
   }
 })
 
+function normalizeGuid(guid: unknown): string | undefined {
+  if (typeof guid === 'string') return guid
+  if (guid && typeof guid === 'object' && '_' in guid && typeof (guid as { _?: unknown })._ === 'string') {
+    return (guid as { _: string })._
+  }
+  return undefined
+}
+
+function parsePublishedAt(isoDate?: string, pubDate?: string): number {
+  const raw = isoDate || pubDate
+  if (!raw) return Date.now()
+  const ts = new Date(raw).getTime()
+  return Number.isFinite(ts) ? ts : Date.now()
+}
+
 export async function POST(request: NextRequest) {
+  let sourceUrl = ''
+
   try {
     const { source } = await request.json() as { source: FeedSource }
-    
-    if (!source.url) {
+    sourceUrl = source?.url || ''
+
+    if (!sourceUrl) {
       return NextResponse.json({ error: 'URL is required' }, { status: 400 })
     }
-    
-    const feed = await parser.parseURL(source.url)
-    
+
+    const feed = await parser.parseURL(sourceUrl)
+
     const items: FeedItem[] = feed.items.map((item) => {
       const media: MediaAttachment[] = []
-      
+
       // Extract media from various RSS formats
-      const itemRecord = item as Record<string, unknown>
-      if (itemRecord.mediaContent) {
-        const mc = itemRecord.mediaContent as Record<string, unknown>
+      const itemRecord = item as unknown as Record<string, unknown>
+
+      const mediaContents = Array.isArray(itemRecord.mediaContent)
+        ? itemRecord.mediaContent
+        : itemRecord.mediaContent
+          ? [itemRecord.mediaContent]
+          : []
+
+      for (const entry of mediaContents) {
+        const mc = entry as Record<string, unknown>
         const attrs = (mc.$ || mc) as Record<string, string>
-        if (attrs.url) {
+        if (attrs?.url && !media.some((m) => m.url === attrs.url)) {
+          const isVideo = attrs.medium === 'video' || attrs.type?.startsWith('video')
+          const isAudio = attrs.medium === 'audio' || attrs.type?.startsWith('audio')
           media.push({
-            type: attrs.medium === 'video' ? 'video' : 'image',
+            type: isVideo ? 'video' : isAudio ? 'audio' : 'image',
             url: attrs.url,
-            width: attrs.width ? parseInt(attrs.width) : undefined,
-            height: attrs.height ? parseInt(attrs.height) : undefined
+            width: attrs.width ? parseInt(attrs.width, 10) : undefined,
+            height: attrs.height ? parseInt(attrs.height, 10) : undefined,
           })
         }
       }
-      
-      if (itemRecord.enclosure) {
-        const enc = itemRecord.enclosure as Record<string, string>
-        if (enc.url && enc.type?.startsWith('image')) {
-          media.push({ type: 'image', url: enc.url })
-        } else if (enc.url && enc.type?.startsWith('video')) {
-          media.push({ type: 'video', url: enc.url })
-        } else if (enc.url && enc.type?.startsWith('audio')) {
-          media.push({ type: 'audio', url: enc.url })
+
+      const mediaThumbnails = Array.isArray(itemRecord.mediaThumbnail)
+        ? itemRecord.mediaThumbnail
+        : itemRecord.mediaThumbnail
+          ? [itemRecord.mediaThumbnail]
+          : []
+
+      for (const entry of mediaThumbnails) {
+        const mt = entry as Record<string, unknown>
+        const attrs = (mt.$ || mt) as Record<string, string>
+        if (attrs?.url && !media.some((m) => m.url === attrs.url)) {
+          media.push({
+            type: 'image',
+            url: attrs.url,
+            previewUrl: attrs.url,
+          })
         }
       }
-      
+
+      const enclosures = Array.isArray(itemRecord.enclosure)
+        ? itemRecord.enclosure
+        : itemRecord.enclosure
+          ? [itemRecord.enclosure]
+          : []
+
+      for (const entry of enclosures) {
+        const enc = entry as Record<string, unknown>
+        const attrs = (enc.$ || enc) as Record<string, string>
+        if (!attrs?.url || media.some((m) => m.url === attrs.url)) continue
+        if (attrs.type?.startsWith('image')) {
+          media.push({ type: 'image', url: attrs.url })
+        } else if (attrs.type?.startsWith('video')) {
+          media.push({ type: 'video', url: attrs.url })
+        } else if (attrs.type?.startsWith('audio')) {
+          media.push({ type: 'audio', url: attrs.url })
+        }
+      }
+
       // Get full content - prefer content:encoded over content over description
-      const fullContentHtml = (itemRecord.contentEncoded as string) || item.content || item['content:encoded'] || ''
+      const fullContentHtml =
+        (itemRecord.contentEncoded as string) ||
+        item.content ||
+        (itemRecord['content:encoded'] as string) ||
+        ''
       // Use summary or contentSnippet for description
       const descriptionHtml = (itemRecord.summary as string) || item.contentSnippet || ''
-      
+
       // Use full content if available, otherwise use description
       const contentHtml = fullContentHtml || descriptionHtml
-      
+
       // Extract images from content
       const imgMatches = contentHtml.match(/<img[^>]+src="([^"]+)"[^>]*>/gi)
       if (imgMatches && media.length === 0) {
-        // Extract all images, not just the first
         for (const imgMatch of imgMatches.slice(0, 4)) {
           const srcMatch = imgMatch.match(/src="([^"]+)"/)
-          if (srcMatch && !media.some(m => m.url === srcMatch[1])) {
+          if (srcMatch && !media.some((m) => m.url === srcMatch[1])) {
             media.push({ type: 'image', url: srcMatch[1] })
           }
         }
       }
-      
+
       // Create a snippet for preview (first ~300 chars of plain text)
       const plainText = contentHtml
         .replace(/<[^>]+>/g, ' ')
         .replace(/\s+/g, ' ')
         .trim()
-      const snippet = plainText.length > 300 
-        ? plainText.substring(0, 300).trim() + '...' 
+      const snippet = plainText.length > 300
+        ? plainText.substring(0, 300).trim() + '...'
         : plainText
-      
+
       // Determine if this has full content or just a summary
-      const hasFullContent = fullContentHtml.length > 500 || 
+      const hasFullContent =
+        fullContentHtml.length > 500 ||
         (descriptionHtml.length > 500 && !fullContentHtml)
-      
+
+      const guid = normalizeGuid(item.guid)
+      const authorName =
+        (itemRecord.dcCreator as string) ||
+        item.creator ||
+        (itemRecord.author as string) ||
+        feed.title ||
+        'Desconocido'
+
       return {
-        id: `${source.id}-${item.guid || item.link || item.title || Date.now()}`,
+        id: `${source.id}-${guid || item.link || item.title || Date.now()}`,
         sourceId: source.id,
         sourceType: 'rss',
         sourceName: source.name || feed.title || 'RSS Feed',
@@ -97,21 +168,20 @@ export async function POST(request: NextRequest) {
         fullContent: hasFullContent ? contentHtml : undefined,
         fullContentLoaded: hasFullContent,
         author: {
-          name: (itemRecord.dcCreator as string) || item.creator || item.author || feed.title || 'Desconocido',
-          url: feed.link
+          name: authorName,
+          url: feed.link,
         },
         url: item.link,
-        publishedAt: item.pubDate ? new Date(item.pubDate).getTime() : Date.now(),
+        publishedAt: parsePublishedAt(item.isoDate, item.pubDate),
         media: media.length > 0 ? media : undefined,
-        raw: item
+        raw: item as unknown as Record<string, unknown>,
       }
     })
-    
+
     return NextResponse.json({ items, feedTitle: feed.title })
   } catch (error) {
     const msg = error instanceof Error ? error.message : 'Unknown error'
-    const stack = error instanceof Error ? error.stack : ''
-logger.error('RSS', `RSS feed error for URL ${url}`, error)
+    logger.error('RSS', `RSS feed error for URL ${sourceUrl}`, error)
     return NextResponse.json(
       { error: 'Failed to fetch RSS feed', details: msg },
       { status: 500 }

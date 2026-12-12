@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server'
 import Parser from 'rss-parser'
 import type { FeedItem, FeedSource } from '@/lib/types'
+import { logger } from '@/lib/logger'
 
 const parser = new Parser({
+  timeout: 10000,
   customFields: {
     item: [
       ['media:thumbnail', 'mediaThumbnail'],
@@ -76,14 +78,16 @@ export async function POST(request: NextRequest) {
       .filter((item): item is typeof item => !!item.link)
       .slice(0, 40)
       .map((item) => {
+        const itemRecord = item as unknown as Record<string, unknown>
+
         // Extract video ID from YouTube feed
         const videoIdMatch = item.link?.match(/v=([a-zA-Z0-9_-]{11})/) || 
-                            (item as Record<string, unknown>).videoId
+                            (itemRecord.videoId as string | string[] | undefined)
         const videoId = Array.isArray(videoIdMatch) ? videoIdMatch[1] : videoIdMatch
         
         // Get thumbnail
-        const thumbnail = (item as Record<string, unknown>).mediaThumbnail as Record<string, unknown> | undefined
-        const thumbnailUrl = thumbnail?.url as string || 
+        const thumbnail = itemRecord.mediaThumbnail as Record<string, unknown> | undefined
+        const thumbnailUrl = (thumbnail?.url as string) || 
           `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`
         
         // Parse description for better content
@@ -92,20 +96,22 @@ export async function POST(request: NextRequest) {
           .replace(/<[^>]+>/g, ' ')
           .replace(/\s+/g, ' ')
           .trim()
+
+        const ts = item.isoDate || item.pubDate ? new Date(item.isoDate || item.pubDate!).getTime() : Date.now()
         
         return {
-          id: `youtube-${source.id}-${videoId}`,
+          id: `youtube-${source.id}-${videoId || item.link}`,
           sourceId: source.id,
           sourceType: 'youtube',
           sourceName: source.name || feed.title || 'YouTube',
           title: item.title,
           content: plainText || 'New video',
           author: {
-            name: feed.title || item.author || 'YouTube',
+            name: feed.title || (itemRecord.author as string) || item.creator || 'YouTube',
             url: feed.link,
           },
           url: item.link,
-          publishedAt: item.pubDate ? new Date(item.pubDate).getTime() : Date.now(),
+          publishedAt: Number.isFinite(ts) ? ts : Date.now(),
           media: [
             {
               type: 'video',
@@ -113,13 +119,13 @@ export async function POST(request: NextRequest) {
               previewUrl: thumbnailUrl,
             }
           ],
-          raw: item
+          raw: item as unknown as Record<string, unknown>
         }
       })
     
     return NextResponse.json({ items }, { status: 200 })
   } catch (error) {
-logger.error('YouTube', 'YouTube feed error', error)
+    logger.error('YouTube', 'YouTube feed error', error)
     const errorMessage = error instanceof Error ? error.message : 'Unknown error'
     return NextResponse.json(
       { 

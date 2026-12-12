@@ -19,6 +19,7 @@ import {
   ImageOff,
   Twitter,
   Camera,
+  Play,
   ChevronDown,
   ChevronUp,
   Loader2
@@ -38,6 +39,7 @@ const sourceIcons = {
   rss: <Rss className="h-3 w-3" />,
   mastodon: <AtSign className="h-3 w-3" />,
   bluesky: <CloudSun className="h-3 w-3" />,
+  youtube: <Play className="h-3 w-3" />,
   pixelfed: <Rss className="h-3 w-3" />,
   instagram: <Camera className="h-3 w-3" />,
   twitter: <Twitter className="h-3 w-3" />,
@@ -49,6 +51,7 @@ const sourceColors = {
   rss: 'bg-orange-500/10 text-orange-600 dark:text-orange-400',
   mastodon: 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-400',
   bluesky: 'bg-sky-500/10 text-sky-600 dark:text-sky-400',
+  youtube: 'bg-red-500/10 text-red-600 dark:text-red-400',
   pixelfed: 'bg-pink-500/10 text-pink-600 dark:text-pink-400',
   instagram: 'bg-fuchsia-500/10 text-fuchsia-600 dark:text-fuchsia-400',
   twitter: 'bg-blue-500/10 text-blue-600 dark:text-blue-400',
@@ -241,7 +244,12 @@ export function FeedCard({ item, compact = false }: FeedCardProps) {
     }
   }
   
-  const timeAgo = formatDistanceToNow(new Date(item.publishedAt), { 
+  const safePublishedAt =
+    typeof item.publishedAt === 'number' && Number.isFinite(item.publishedAt)
+      ? item.publishedAt
+      : Date.now()
+
+  const timeAgo = formatDistanceToNow(new Date(safePublishedAt), { 
     addSuffix: true,
     locale: es 
   })

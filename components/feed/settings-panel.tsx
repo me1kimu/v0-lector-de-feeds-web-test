@@ -94,6 +94,28 @@ function detectSourceType(url: string, htmlUrl?: string): SourceType {
   return 'rss'
 }
 
+function extractInstagramHandle(xmlUrl: string, htmlUrl?: string): string | undefined {
+  for (const candidate of [xmlUrl, htmlUrl]) {
+    if (!candidate) continue
+    try {
+      const parsed = new URL(candidate)
+      const bridgeUser = parsed.searchParams.get('u')?.trim().replace(/^@/, '')
+      if (bridgeUser) return bridgeUser
+
+      const host = parsed.hostname.toLowerCase()
+      if (host === 'instagram.com' || host.endsWith('.instagram.com')) {
+        const firstPart = parsed.pathname.split('/').filter(Boolean)[0]
+        if (firstPart && !['p', 'reel', 'stories', 'explore'].includes(firstPart)) {
+          return firstPart.replace(/^@/, '')
+        }
+      }
+    } catch {
+      // Ignore malformed URLs
+    }
+  }
+  return undefined
+}
+
 function sanitizeOpmlXml(input: string): string {
   // Block XML features that are unnecessary for OPML import and may be abused.
   // We keep content as plain OPML XML (outlines/attributes) and reject advanced XML features.
@@ -105,12 +127,30 @@ function sanitizeOpmlXml(input: string): string {
   const withoutPi = input.replace(/<\?(?!xml[\s>])[\s\S]*?\?>/gi, '')
 
   // Only allow tags expected in OPML-like documents.
-  const allowedTags = new Set(['opml', 'head', 'body', 'outline', 'title', 'dateCreated', 'dateModified', 'ownerName', 'ownerEmail'])
+  const allowedTags = new Set([
+    'opml',
+    'head',
+    'body',
+    'outline',
+    'title',
+    'datecreated',
+    'datemodified',
+    'ownername',
+    'owneremail',
+    'ownerid',
+    'docs',
+    'expansionstate',
+    'vertscrollstate',
+    'windowtop',
+    'windowleft',
+    'windowbottom',
+    'windowright',
+  ])
   const tagMatches = withoutPi.match(/<\/?([a-zA-Z][\w:-]*)\b[^>]*>/g) || []
   for (const rawTag of tagMatches) {
     const m = rawTag.match(/^<\/?\s*([a-zA-Z][\w:-]*)/i)
     if (!m) continue
-    const tagName = m[1]
+    const tagName = m[1].toLowerCase()
     if (!allowedTags.has(tagName)) {
       throw new Error('El archivo OPML contiene etiquetas no permitidas')
     }
@@ -121,6 +161,14 @@ function sanitizeOpmlXml(input: string): string {
 
 function decodeXmlEntities(value: string): string {
   return value
+    .replace(/&#x([a-fA-F0-9]+);/g, (_, hex) => {
+      const cp = Number.parseInt(hex, 16)
+      return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : ''
+    })
+    .replace(/&#(\d+);/g, (_, dec) => {
+      const cp = Number.parseInt(dec, 10)
+      return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : ''
+    })
     .replace(/&quot;/g, '"')
     .replace(/&apos;/g, "'")
     .replace(/&lt;/g, '<')
@@ -679,6 +727,8 @@ export function SettingsPanel() {
     updateSettings,
     sources,
     addSource,
+    addSources,
+    loadSources,
     updateSource,
     deleteSource,
     deleteAllSources
@@ -686,7 +736,6 @@ export function SettingsPanel() {
   
   const [showAddForm, setShowAddForm] = useState(false)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
-  const { loadSources } = useFeedStore()
   const [importProgress, setImportProgress] = useState<number | null>(null)
   const [importStatusText, setImportStatusText] = useState<string | null>(null)
   const [previewOpen, setPreviewOpen] = useState(false)
@@ -753,9 +802,6 @@ export function SettingsPanel() {
 
                       const outlines = parseAndValidateOpmlXml(text)
 
-                      const body = doc.querySelector('body') || doc
-                      if (body) walk(body as Element)
-
                       const total = outlines.length
                       if (total === 0) {
                         toastState.toast({ title: 'Import OPML', description: 'No se encontraron entradas OPML' })
@@ -769,7 +815,11 @@ export function SettingsPanel() {
 
                     } catch (err) {
                       console.error('Import OPML parse failed', err)
-                      toastState.toast({ title: 'Import OPML', description: 'Error analizando OPML', variant: 'destructive' })
+                      toastState.toast({
+                        title: 'Import OPML',
+                        description: err instanceof Error ? err.message : 'Error analizando OPML',
+                        variant: 'destructive',
+                      })
                     } finally {
                       // clear input
                       ;(e.target as HTMLInputElement).value = ''
@@ -788,12 +838,31 @@ export function SettingsPanel() {
                   onClick={async () => {
                     try {
                       const res = await fetch('/api/user/sources/export-opml')
-                      if (!res.ok) {
+                      let blob: Blob
+                      if (res.ok) {
+                        blob = await res.blob()
+                      } else if (res.status === 401) {
+                        const escapeXml = (s: string) =>
+                          s
+                            .replace(/&/g, '&amp;')
+                            .replace(/</g, '&lt;')
+                            .replace(/>/g, '&gt;')
+                            .replace(/"/g, '&quot;')
+                            .replace(/'/g, '&apos;')
+                        const outlines = sources
+                          .filter((source) => Boolean(source.url))
+                          .map(
+                            (source) =>
+                              `    <outline text="${escapeXml(source.name)}" title="${escapeXml(source.name)}" type="rss" xmlUrl="${escapeXml(source.url)}" />`
+                          )
+                          .join('\n')
+                        const opml = `<?xml version="1.0" encoding="UTF-8"?>\n<opml version="1.0">\n  <head>\n    <title>FeedReader Export</title>\n  </head>\n  <body>\n${outlines}\n  </body>\n</opml>\n`
+                        blob = new Blob([opml], { type: 'application/xml;charset=utf-8' })
+                      } else {
                         const err = await res.json().catch(() => ({ error: 'Export failed' }))
                         toastState.toast({ title: 'Export OPML', description: err.error || 'Export failed', variant: 'destructive' })
                         return
                       }
-                      const blob = await res.blob()
                       const url = URL.createObjectURL(blob)
                       const a = document.createElement('a')
                       a.href = url
@@ -888,12 +957,13 @@ export function SettingsPanel() {
                       <Button variant="outline" onClick={() => setPreviewOpen(false)}>Cancelar</Button>
                       <Button onClick={async () => {
                         setImportProgress(0)
-                        setImportStatusText('Iniciando importación...')
+                        setImportStatusText('Preparando importación...')
 
                         const total = previewItems.length
                         let totalInserted = 0
                         let totalSkipped = 0
                         const importedUrls = new Set(sources.map((source) => source.url))
+                        const sourcesToInsert: FeedSource[] = []
 
                         for (let index = 0; index < previewItems.length; index += 1) {
                           const item = previewItems[index]
@@ -901,28 +971,34 @@ export function SettingsPanel() {
                           const title = (item.title || '').trim()
                           const htmlUrl = (item.htmlUrl || '').trim()
 
-                          setImportStatusText(`Importando ${index + 1} de ${total}...`)
-
                           if (!xmlUrl || importedUrls.has(xmlUrl)) {
                             totalSkipped += 1
                           } else {
-                            await addSource({
+                            const type = detectSourceType(xmlUrl, htmlUrl || undefined)
+                            const instagramHandle =
+                              type === 'instagram' ? extractInstagramHandle(xmlUrl, htmlUrl || undefined) : undefined
+
+                            sourcesToInsert.push({
                               id: typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${index}`,
-                              type: detectSourceType(xmlUrl, htmlUrl || undefined),
+                              type,
                               name: title || xmlUrl,
                               url: xmlUrl,
                               enabled: true,
                               refreshInterval: settings.defaultRefreshInterval,
                               lastFetched: undefined,
+                              credentials: instagramHandle ? { handle: instagramHandle } : undefined,
                             })
                             importedUrls.add(xmlUrl)
                             totalInserted += 1
                           }
-
-                          setImportProgress(Math.round(((index + 1) / total) * 100))
                         }
 
+                        setImportProgress(50)
+                        setImportStatusText(`Guardando ${totalInserted} de ${total} fuentes...`)
+                        await addSources(sourcesToInsert)
                         await loadSources()
+
+                        setImportProgress(100)
                         setImportStatusText(`Finalizado. Insertadas: ${totalInserted}. Omitidas: ${totalSkipped}`)
                         toastState.toast({ title: 'Import OPML', description: `Insertadas: ${totalInserted}. Omitidas: ${totalSkipped}` })
                         setTimeout(() => {

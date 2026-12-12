@@ -95,6 +95,17 @@ export async function putSource(source: FeedSource): Promise<void> {
   await withTransaction(SOURCES_STORE, 'readwrite', (store) => requestToPromise(store.put(source)).then(() => undefined))
 }
 
+export async function putSources(sources: FeedSource[]): Promise<void> {
+  if (sources.length === 0) return
+
+  await withTransaction(SOURCES_STORE, 'readwrite', async (store) => {
+    for (const source of sources) {
+      await requestToPromise(store.put(source))
+    }
+    return undefined
+  })
+}
+
 export async function deleteSource(sourceId: string): Promise<void> {
   await withTransaction(SOURCES_STORE, 'readwrite', (store) => requestToPromise(store.delete(sourceId)).then(() => undefined))
 }

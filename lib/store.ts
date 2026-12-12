@@ -17,6 +17,7 @@ import {
   getSettings,
   putNotification,
   putSource,
+  putSources,
   setSettings,
 } from './local-db'
 import { cleanupLocalItems, syncItemsLocally } from './local-feed-sync'
@@ -55,6 +56,7 @@ interface FeedStore {
 
   loadSources: () => Promise<void>
   addSource: (source: FeedSource) => Promise<void>
+  addSources: (sources: FeedSource[]) => Promise<void>
   updateSource: (id: string, updates: Partial<FeedSource>) => Promise<void>
   deleteSource: (id: string) => Promise<void>
   deleteAllSources: () => Promise<void>
@@ -74,7 +76,7 @@ interface FeedStore {
   markAllNotificationsRead: () => Promise<void>
   clearNotification: (id: string) => Promise<void>
 
-  refreshSource: (sourceId: string) => Promise<void>
+  refreshSource: (sourceId: string, options?: { skipReload?: boolean }) => Promise<void>
   refreshAllSources: () => Promise<void>
   refreshWithContext: () => Promise<void>
   refreshProgress: { completed: number; total: number } | null
@@ -107,6 +109,7 @@ async function fetchSourceItems(source: FeedSource): Promise<FeedItem[]> {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ source }),
+    signal: AbortSignal.timeout(15000),
   })
 
   if (!response.ok) {
@@ -177,6 +180,17 @@ export const useFeedStore = create<FeedStore>((set, get) => ({
       await get().loadSources()
     } catch (error) {
       logger.error('Store', 'Error adding source', error)
+    }
+  },
+
+  addSources: async (sources) => {
+    if (sources.length === 0) return
+
+    try {
+      await putSources(sources)
+      await get().loadSources()
+    } catch (error) {
+      logger.error('Store', 'Error adding sources batch', error)
     }
   },
 
@@ -351,7 +365,7 @@ export const useFeedStore = create<FeedStore>((set, get) => ({
     }
   },
 
-  refreshSource: async (sourceId) => {
+  refreshSource: async (sourceId, options) => {
     const source = get().sources.find((entry) => entry.id === sourceId)
     if (!source || !source.enabled) return
 
@@ -359,8 +373,10 @@ export const useFeedStore = create<FeedStore>((set, get) => ({
       const items = await fetchSourceItems(source)
       if (items.length > 0) {
         await syncItemsLocally(items, source, { updateExisting: true })
-        await cleanupLocalItems(30)
-        await get().loadItems({ limit: 100 })
+        if (!options?.skipReload) {
+          await cleanupLocalItems(30)
+          await get().loadItems({ limit: 100 })
+        }
       }
 
       await putSource({
@@ -368,7 +384,9 @@ export const useFeedStore = create<FeedStore>((set, get) => ({
         lastFetched: Date.now(),
       })
 
-      await get().loadSources()
+      if (!options?.skipReload) {
+        await get().loadSources()
+      }
     } catch (error) {
       logger.warn(
         'Store',
@@ -383,17 +401,31 @@ export const useFeedStore = create<FeedStore>((set, get) => ({
     const activeSources = get().sources.filter((source) => source.enabled)
     set({ isLoading: true, refreshProgress: { completed: 0, total: activeSources.length } })
 
+    if (activeSources.length === 0) {
+      set({ isLoading: false, refreshProgress: null })
+      return
+    }
+
+    const concurrency = Math.min(6, activeSources.length)
+    let nextIndex = 0
+
     try {
-      const results = activeSources.map(async (source) => {
-        await get().refreshSource(source.id)
-        const { completed } = get().refreshProgress || { completed: 0 }
-        set((state) => ({
-          refreshProgress: state.refreshProgress
-            ? { ...state.refreshProgress, completed: state.refreshProgress.completed + 1 }
-            : null,
-        }))
+      const workers = Array.from({ length: concurrency }, async () => {
+        while (nextIndex < activeSources.length) {
+          const source = activeSources[nextIndex]
+          nextIndex += 1
+          await get().refreshSource(source.id, { skipReload: true })
+          set((state) => ({
+            refreshProgress: state.refreshProgress
+              ? { ...state.refreshProgress, completed: state.refreshProgress.completed + 1 }
+              : null,
+          }))
+        }
       })
-      await Promise.allSettled(results)
+
+      await Promise.allSettled(workers)
+      await cleanupLocalItems(30)
+      await Promise.all([get().loadSources(), get().loadItems({ limit: 100 })])
     } finally {
       set({ isLoading: false, refreshProgress: null })
     }

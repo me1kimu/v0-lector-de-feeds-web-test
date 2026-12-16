@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useRef } from 'react'
+import { extractInstagramHandle } from '@/lib/instagram-source'
 import { useFeedStore } from '@/lib/store'
 import type { FeedSource, SourceType, SourceCredentials } from '@/lib/types'
 import { sourceTypeOptions, sourceTypeIcons, getSourceSubtitle } from '@/lib/source-utils'
@@ -62,7 +63,6 @@ import {
   Eye,
   EyeOff,
   Twitter,
-  Camera,
   Pencil,
   Check,
   X,
@@ -105,12 +105,30 @@ function sanitizeOpmlXml(input: string): string {
   const withoutPi = input.replace(/<\?(?!xml[\s>])[\s\S]*?\?>/gi, '')
 
   // Only allow tags expected in OPML-like documents.
-  const allowedTags = new Set(['opml', 'head', 'body', 'outline', 'title', 'dateCreated', 'dateModified', 'ownerName', 'ownerEmail'])
+  const allowedTags = new Set([
+    'opml',
+    'head',
+    'body',
+    'outline',
+    'title',
+    'datecreated',
+    'datemodified',
+    'ownername',
+    'owneremail',
+    'ownerid',
+    'docs',
+    'expansionstate',
+    'vertscrollstate',
+    'windowtop',
+    'windowleft',
+    'windowbottom',
+    'windowright',
+  ])
   const tagMatches = withoutPi.match(/<\/?([a-zA-Z][\w:-]*)\b[^>]*>/g) || []
   for (const rawTag of tagMatches) {
     const m = rawTag.match(/^<\/?\s*([a-zA-Z][\w:-]*)/i)
     if (!m) continue
-    const tagName = m[1]
+    const tagName = m[1].toLowerCase()
     if (!allowedTags.has(tagName)) {
       throw new Error('El archivo OPML contiene etiquetas no permitidas')
     }
@@ -120,12 +138,12 @@ function sanitizeOpmlXml(input: string): string {
 }
 
 function decodeXmlEntities(value: string): string {
-  return value
-    .replace(/&quot;/g, '"')
-    .replace(/&apos;/g, "'")
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&amp;/g, '&')
+  const named = { quot: '"', apos: "'", lt: '<', gt: '>', amp: '&' }
+  return value.replace(/&(?:#x([a-fA-F0-9]+)|#(\d+)|(quot|apos|lt|gt|amp));/g, (_, hex, dec, name) => {
+    if (name) return named[name as keyof typeof named]
+    const cp = Number.parseInt(hex ?? dec, hex ? 16 : 10)
+    return cp > 0 && cp <= 0x10ffff && (cp < 0xd800 || cp > 0xdfff) ? String.fromCodePoint(cp) : ''
+  })
 }
 
 function parseAndValidateOpmlXml(input: string): Array<{ title?: string; url?: string; htmlUrl?: string }> {
@@ -448,12 +466,12 @@ function SourceItem({ source, onUpdate, onDelete }: SourceItemProps) {
     setEditing(false)
   }
 
-  const handleCancel = () => {
+  const toggleEditor = () => {
     setName(source.name)
     setUrl(source.url || '')
     setRefreshInterval(source.refreshInterval)
     setCredentials(source.credentials || {})
-    setEditing(false)
+    setEditing(!editing)
   }
 
   return (
@@ -479,7 +497,7 @@ function SourceItem({ source, onUpdate, onDelete }: SourceItemProps) {
               variant="ghost"
               size="icon"
               className="h-8 w-8"
-              onClick={() => editing ? handleCancel() : setEditing(true)}
+              onClick={toggleEditor}
             >
               {editing ? <X className="h-4 w-4" /> : <Pencil className="h-4 w-4" />}
             </Button>
@@ -496,7 +514,7 @@ function SourceItem({ source, onUpdate, onDelete }: SourceItemProps) {
               <Input value={name} onChange={(e) => setName(e.target.value)} />
             </Field>
 
-            {source.type === 'rss' && (
+            {(source.type === 'rss' || source.type === 'instagram') && (
               <Field>
                 <FieldLabel>URL del Feed</FieldLabel>
                 <Input
@@ -504,6 +522,9 @@ function SourceItem({ source, onUpdate, onDelete }: SourceItemProps) {
                   onChange={(e) => setUrl(e.target.value)}
                   placeholder="https://example.com/feed.xml"
                 />
+                {source.type === 'instagram' && (
+                  <FieldDescription>Si cambias el usuario, se usará su feed predeterminado salvo que ingreses una URL nueva.</FieldDescription>
+                )}
               </Field>
             )}
 
@@ -655,7 +676,7 @@ function SourceItem({ source, onUpdate, onDelete }: SourceItemProps) {
               </AlertDialog>
 
               <div className="flex gap-2">
-                <Button variant="outline" size="sm" onClick={handleCancel}>
+                <Button variant="outline" size="sm" onClick={toggleEditor}>
                   Cancelar
                 </Button>
                 <Button size="sm" onClick={handleSave}>
@@ -679,6 +700,7 @@ export function SettingsPanel() {
     updateSettings,
     sources,
     addSource,
+    addSources,
     updateSource,
     deleteSource,
     deleteAllSources
@@ -686,7 +708,6 @@ export function SettingsPanel() {
   
   const [showAddForm, setShowAddForm] = useState(false)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
-  const { loadSources } = useFeedStore()
   const [importProgress, setImportProgress] = useState<number | null>(null)
   const [importStatusText, setImportStatusText] = useState<string | null>(null)
   const [previewOpen, setPreviewOpen] = useState(false)
@@ -753,9 +774,6 @@ export function SettingsPanel() {
 
                       const outlines = parseAndValidateOpmlXml(text)
 
-                      const body = doc.querySelector('body') || doc
-                      if (body) walk(body as Element)
-
                       const total = outlines.length
                       if (total === 0) {
                         toastState.toast({ title: 'Import OPML', description: 'No se encontraron entradas OPML' })
@@ -769,7 +787,11 @@ export function SettingsPanel() {
 
                     } catch (err) {
                       console.error('Import OPML parse failed', err)
-                      toastState.toast({ title: 'Import OPML', description: 'Error analizando OPML', variant: 'destructive' })
+                      toastState.toast({
+                        title: 'Import OPML',
+                        description: err instanceof Error ? err.message : 'Error analizando OPML',
+                        variant: 'destructive',
+                      })
                     } finally {
                       // clear input
                       ;(e.target as HTMLInputElement).value = ''
@@ -788,12 +810,31 @@ export function SettingsPanel() {
                   onClick={async () => {
                     try {
                       const res = await fetch('/api/user/sources/export-opml')
-                      if (!res.ok) {
+                      let blob: Blob
+                      if (res.ok) {
+                        blob = await res.blob()
+                      } else if (res.status === 401) {
+                        const escapeXml = (s: string) =>
+                          s
+                            .replace(/&/g, '&amp;')
+                            .replace(/</g, '&lt;')
+                            .replace(/>/g, '&gt;')
+                            .replace(/"/g, '&quot;')
+                            .replace(/'/g, '&apos;')
+                        const outlines = sources
+                          .filter((source) => Boolean(source.url))
+                          .map(
+                            (source) =>
+                              `    <outline text="${escapeXml(source.name)}" title="${escapeXml(source.name)}" type="rss" xmlUrl="${escapeXml(source.url)}" />`
+                          )
+                          .join('\n')
+                        const opml = `<?xml version="1.0" encoding="UTF-8"?>\n<opml version="1.0">\n  <head>\n    <title>FeedReader Export</title>\n  </head>\n  <body>\n${outlines}\n  </body>\n</opml>\n`
+                        blob = new Blob([opml], { type: 'application/xml;charset=utf-8' })
+                      } else {
                         const err = await res.json().catch(() => ({ error: 'Export failed' }))
                         toastState.toast({ title: 'Export OPML', description: err.error || 'Export failed', variant: 'destructive' })
                         return
                       }
-                      const blob = await res.blob()
                       const url = URL.createObjectURL(blob)
                       const a = document.createElement('a')
                       a.href = url
@@ -888,12 +929,13 @@ export function SettingsPanel() {
                       <Button variant="outline" onClick={() => setPreviewOpen(false)}>Cancelar</Button>
                       <Button onClick={async () => {
                         setImportProgress(0)
-                        setImportStatusText('Iniciando importación...')
+                        setImportStatusText('Preparando importación...')
 
                         const total = previewItems.length
                         let totalInserted = 0
                         let totalSkipped = 0
                         const importedUrls = new Set(sources.map((source) => source.url))
+                        const sourcesToInsert: FeedSource[] = []
 
                         for (let index = 0; index < previewItems.length; index += 1) {
                           const item = previewItems[index]
@@ -901,28 +943,40 @@ export function SettingsPanel() {
                           const title = (item.title || '').trim()
                           const htmlUrl = (item.htmlUrl || '').trim()
 
-                          setImportStatusText(`Importando ${index + 1} de ${total}...`)
-
                           if (!xmlUrl || importedUrls.has(xmlUrl)) {
                             totalSkipped += 1
                           } else {
-                            await addSource({
+                            const type = detectSourceType(xmlUrl, htmlUrl || undefined)
+                            const instagramHandle =
+                              type === 'instagram' ? extractInstagramHandle(xmlUrl, htmlUrl || undefined) : undefined
+
+                            sourcesToInsert.push({
                               id: typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${index}`,
-                              type: detectSourceType(xmlUrl, htmlUrl || undefined),
+                              type,
                               name: title || xmlUrl,
                               url: xmlUrl,
                               enabled: true,
                               refreshInterval: settings.defaultRefreshInterval,
                               lastFetched: undefined,
+                              credentials: instagramHandle ? { handle: instagramHandle } : undefined,
                             })
                             importedUrls.add(xmlUrl)
                             totalInserted += 1
                           }
-
-                          setImportProgress(Math.round(((index + 1) / total) * 100))
                         }
 
-                        await loadSources()
+                        setImportProgress(50)
+                        setImportStatusText(`Guardando ${totalInserted} de ${total} fuentes...`)
+                        try {
+                          await addSources(sourcesToInsert)
+                        } catch {
+                          setImportProgress(null)
+                          setImportStatusText(null)
+                          toastState.toast({ title: 'Error al importar OPML', description: 'No se pudieron guardar las fuentes. Inténtalo de nuevo.', variant: 'destructive' })
+                          return
+                        }
+
+                        setImportProgress(100)
                         setImportStatusText(`Finalizado. Insertadas: ${totalInserted}. Omitidas: ${totalSkipped}`)
                         toastState.toast({ title: 'Import OPML', description: `Insertadas: ${totalInserted}. Omitidas: ${totalSkipped}` })
                         setTimeout(() => {
@@ -1011,34 +1065,38 @@ export function SettingsPanel() {
                 </div>
               </Field>
               
-              <Field className="flex items-center justify-between gap-4">
-                <div className="flex-1">
-                  <FieldLabel className="mb-0">Modo compacto</FieldLabel>
-                  <FieldDescription>
+              <Field orientation="horizontal" className="items-center justify-between gap-4">
+                <div className="flex-1 min-w-0 space-y-1">
+                  <FieldLabel htmlFor="settings-compact-mode" className="mb-0 cursor-pointer">Modo compacto</FieldLabel>
+                  <FieldDescription id="settings-compact-mode-desc">
                     Muestra más publicaciones con menos espacio
                   </FieldDescription>
                 </div>
-                <Switch 
+                <Switch
+                  id="settings-compact-mode"
+                  aria-describedby="settings-compact-mode-desc"
                   checked={settings.compactMode}
                   onCheckedChange={(compactMode) => updateSettings({ compactMode })}
-                  className="flex-shrink-0"
+                  className="shrink-0"
                 />
               </Field>
               
-              <Field className="flex items-center justify-between gap-4">
-                <div className="flex-1">
-                  <FieldLabel className="mb-0 flex items-center gap-2">
+              <Field orientation="horizontal" className="items-center justify-between gap-4">
+                <div className="flex-1 min-w-0 space-y-1">
+                  <FieldLabel htmlFor="settings-show-external-media" className="mb-0 flex items-center gap-2 cursor-pointer">
                     <Image className="h-4 w-4" />
                     Mostrar multimedia
                   </FieldLabel>
-                  <FieldDescription>
+                  <FieldDescription id="settings-show-external-media-desc">
                     Carga imágenes y videos en el feed
                   </FieldDescription>
                 </div>
-                <Switch 
+                <Switch
+                  id="settings-show-external-media"
+                  aria-describedby="settings-show-external-media-desc"
                   checked={settings.showExternalMedia}
                   onCheckedChange={(showExternalMedia) => updateSettings({ showExternalMedia })}
-                  className="flex-shrink-0"
+                  className="shrink-0"
                 />
               </Field>
             </FieldGroup>
@@ -1047,20 +1105,22 @@ export function SettingsPanel() {
           {/* Notifications Tab */}
           <TabsContent value="notifications" className="mt-4 space-y-6">
             <FieldGroup>
-              <Field className="flex items-center justify-between gap-4">
-                <div className="flex-1">
-                  <FieldLabel className="mb-0 flex items-center gap-2">
+              <Field orientation="horizontal" className="items-center justify-between gap-4">
+                <div className="flex-1 min-w-0 space-y-1">
+                  <FieldLabel htmlFor="settings-notifications-enabled" className="mb-0 flex items-center gap-2 cursor-pointer">
                     <Bell className="h-4 w-4" />
                     Notificaciones
                   </FieldLabel>
-                  <FieldDescription>
+                  <FieldDescription id="settings-notifications-enabled-desc">
                     Recibe alertas de nuevo contenido
                   </FieldDescription>
                 </div>
-                <Switch 
+                <Switch
+                  id="settings-notifications-enabled"
+                  aria-describedby="settings-notifications-enabled-desc"
                   checked={settings.notificationsEnabled}
                   onCheckedChange={(notificationsEnabled) => updateSettings({ notificationsEnabled })}
-                  className="flex-shrink-0"
+                  className="shrink-0"
                 />
               </Field>
               

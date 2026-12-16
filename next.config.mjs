@@ -1,3 +1,5 @@
+import createWithVercelToolbar from '@vercel/toolbar/plugins/next'
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   allowedDevOrigins: ['10.42.0.80', '127.0.0.1', 'localhost'],
@@ -9,4 +11,5 @@ const nextConfig = {
   },
 }
 
-export default nextConfig
+const withVercelToolbar = createWithVercelToolbar()
+export default withVercelToolbar(nextConfig)

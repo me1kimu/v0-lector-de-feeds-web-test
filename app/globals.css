@@ -337,4 +337,13 @@
       radial-gradient(circle at 50% 0%, color-mix(in oklab, var(--secondary) 10%, transparent), transparent 24%);
     background-attachment: fixed;
   }
+  dialog:modal {
+    overscroll-behavior: contain;
+  }
+  dialog::backdrop {
+    overflow: hidden;
+    overscroll-behavior: contain;
+    background-color: rgb(0 0 0 / 0.88);
+    backdrop-filter: blur(4px);
+  }
 }

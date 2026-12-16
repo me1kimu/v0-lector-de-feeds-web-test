@@ -6,7 +6,8 @@ import { es } from 'date-fns/locale'
 import { cn } from '@/lib/utils'
 import type { FeedItem } from '@/lib/types'
 import { useFeedStore } from '@/lib/store'
-import DOMPurify from 'isomorphic-dompurify'
+import DOMPurify from 'dompurify'
+import { ImageLightbox, type LightboxImage } from './image-lightbox'
 import { 
   Heart, 
   Repeat2, 
@@ -18,11 +19,12 @@ import {
   MoreHorizontal,
   ImageOff,
   Twitter,
-  Camera,
+  Play,
   ChevronDown,
   ChevronUp,
   Loader2
 } from 'lucide-react'
+import { InstagramIcon } from '@/components/icons/instagram-icon'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -38,8 +40,9 @@ const sourceIcons = {
   rss: <Rss className="h-3 w-3" />,
   mastodon: <AtSign className="h-3 w-3" />,
   bluesky: <CloudSun className="h-3 w-3" />,
+  youtube: <Play className="h-3 w-3" />,
   pixelfed: <Rss className="h-3 w-3" />,
-  instagram: <Camera className="h-3 w-3" />,
+  instagram: <InstagramIcon className="h-3 w-3" />,
   twitter: <Twitter className="h-3 w-3" />,
   inkbunny: <Rss className="h-3 w-3" />,
   finance: <Rss className="h-3 w-3" />
@@ -49,6 +52,7 @@ const sourceColors = {
   rss: 'bg-orange-500/10 text-orange-600 dark:text-orange-400',
   mastodon: 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-400',
   bluesky: 'bg-sky-500/10 text-sky-600 dark:text-sky-400',
+  youtube: 'bg-red-500/10 text-red-600 dark:text-red-400',
   pixelfed: 'bg-pink-500/10 text-pink-600 dark:text-pink-400',
   instagram: 'bg-fuchsia-500/10 text-fuchsia-600 dark:text-fuchsia-400',
   twitter: 'bg-blue-500/10 text-blue-600 dark:text-blue-400',
@@ -127,9 +131,63 @@ export function FeedCard({ item, compact = false }: FeedCardProps) {
   const [expanded, setExpanded] = useState(false)
   const [fullContent, setFullContent] = useState<string | null>(item.fullContent || null)
   const [loadingContent, setLoadingContent] = useState(false)
+  const [isMounted, setIsMounted] = useState(false)
+  const [lightbox, setLightbox] = useState<{
+    images: LightboxImage[]
+    initialIndex: number
+  } | null>(null)
+
+  useEffect(() => {
+    setIsMounted(true)
+  }, [])
   
   const source = sources.find(s => s.id === item.sourceId)
   const showMedia = settings.showExternalMedia && item.media && item.media.length > 0
+
+  const galleryMedia = (item.media || []).filter(
+    (media) => media.type !== 'video' && !imageError[media.url]
+  )
+
+  const openMediaAt = (clickedMedia: NonNullable<FeedItem['media']>[number]) => {
+    const images: LightboxImage[] = galleryMedia
+      .map((media) => ({
+        src: getMediaSrc(media.url || media.previewUrl),
+        alt: media.alt || item.title || undefined,
+      }))
+      .filter((entry) => Boolean(entry.src))
+
+    const idx = galleryMedia.indexOf(clickedMedia)
+    if (images.length > 0) {
+      setLightbox({
+        images,
+        initialIndex: idx >= 0 ? idx : 0,
+      })
+    }
+  }
+
+  const handleContentClick = (event: React.MouseEvent<HTMLDivElement>) => {
+    const target = event.target
+    if (!(target instanceof HTMLImageElement)) return
+    if (target.closest('a')) return
+
+    const entries = Array.from(event.currentTarget.querySelectorAll('img'))
+      .filter((node) => !node.closest('a'))
+      .map((node) => ({
+        node,
+        src: node.currentSrc || node.getAttribute('src') || node.src,
+        alt: node.alt || item.title || undefined,
+      }))
+      .filter((entry) => Boolean(entry.src))
+
+    const clickedIndex = entries.findIndex((entry) => entry.node === target)
+    if (clickedIndex >= 0) {
+      event.preventDefault()
+      setLightbox({
+        images: entries.map(({ src, alt }) => ({ src, alt })),
+        initialIndex: clickedIndex,
+      })
+    }
+  }
 
   const getMediaSrc = (url?: string) => {
     if (!url) return ''
@@ -241,7 +299,12 @@ export function FeedCard({ item, compact = false }: FeedCardProps) {
     }
   }
   
-  const timeAgo = formatDistanceToNow(new Date(item.publishedAt), { 
+  const safePublishedAt =
+    typeof item.publishedAt === 'number' && Number.isFinite(item.publishedAt)
+      ? item.publishedAt
+      : Date.now()
+
+  const timeAgo = formatDistanceToNow(new Date(safePublishedAt), { 
     addSuffix: true,
     locale: es 
   })
@@ -330,21 +393,22 @@ export function FeedCard({ item, compact = false }: FeedCardProps) {
         
         {/* Content */}
         <div 
+          onClick={handleContentClick}
           className={cn(
-            'mt-2 text-foreground leading-relaxed',
+            'mt-2 text-foreground leading-relaxed wrap-anywhere [&_pre]:whitespace-pre-wrap',
             compact && !expanded && 'line-clamp-3'
           )}
         >
           {expanded && (fullContent || item.fullContent) ? (
             // Show full content when expanded
             <div 
-              dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(fullContent || item.fullContent || '') }}
-              className="prose prose-sm dark:prose-invert max-w-none prose-a:text-primary prose-a:no-underline hover:prose-a:underline prose-p:text-foreground prose-p:my-2 prose-span:text-foreground prose-div:text-foreground prose-headings:text-foreground prose-headings:mt-4 prose-headings:mb-2 prose-img:rounded-lg prose-img:my-4 prose-img:max-h-80 prose-img:w-auto prose-img:object-contain prose-blockquote:border-l-primary prose-blockquote:text-muted-foreground prose-li:text-foreground"
+              dangerouslySetInnerHTML={{ __html: isMounted ? DOMPurify.sanitize(fullContent || item.fullContent || '') : '' }}
+              className="prose prose-sm dark:prose-invert max-w-none prose-a:text-primary prose-a:no-underline hover:prose-a:underline prose-p:text-foreground prose-p:my-2 prose-span:text-foreground prose-div:text-foreground prose-headings:text-foreground prose-headings:mt-4 prose-headings:mb-2 prose-img:rounded-lg prose-img:my-4 prose-img:max-h-80 prose-img:w-auto prose-img:object-contain [&_img]:cursor-zoom-in prose-blockquote:border-l-primary prose-blockquote:text-muted-foreground prose-li:text-foreground"
             />
           ) : item.contentHtml ? (
             <div 
-              dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(item.contentHtml) }}
-              className="prose prose-sm dark:prose-invert max-w-none prose-a:text-primary prose-a:no-underline hover:prose-a:underline prose-p:text-foreground prose-p:m-0 prose-span:text-foreground prose-div:text-foreground [&_*]:text-foreground [&_img]:max-h-80 [&_img]:w-auto [&_img]:object-contain [&_img]:rounded-lg"
+              dangerouslySetInnerHTML={{ __html: isMounted ? DOMPurify.sanitize(item.contentHtml) : '' }}
+              className="prose prose-sm dark:prose-invert max-w-none prose-a:text-primary prose-a:no-underline hover:prose-a:underline prose-p:text-foreground prose-p:m-0 prose-span:text-foreground prose-div:text-foreground [&_*]:text-foreground [&_img]:max-h-80 [&_img]:w-auto [&_img]:object-contain [&_img]:rounded-lg [&_img]:cursor-zoom-in"
             />
           ) : (
             <p className="whitespace-pre-wrap">{item.content}</p>
@@ -406,13 +470,24 @@ export function FeedCard({ item, compact = false }: FeedCardProps) {
                     poster={getMediaSrc(media.previewUrl)}
                   />
                 ) : (
-                  <img
-                    src={getMediaSrc(media.previewUrl || media.url)}
-                    alt={media.alt || ''}
-                    className="absolute inset-0 w-full h-full object-cover"
-                    loading="lazy"
-                    onError={() => setImageError(prev => ({ ...prev, [media.url]: true }))}
-                  />
+                  <button
+                    type="button"
+                    onClick={() => openMediaAt(media)}
+                    aria-label={
+                      media.alt
+                        ? `Ver imagen en pantalla completa: ${media.alt}`
+                        : 'Ver imagen en pantalla completa'
+                    }
+                    className="group/img absolute inset-0 block w-full h-full cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                  >
+                    <img
+                      src={getMediaSrc(media.previewUrl || media.url)}
+                      alt={media.alt || ''}
+                      className="h-full w-full object-cover transition-transform duration-200 group-hover/img:scale-[1.01]"
+                      loading="lazy"
+                      onError={() => setImageError(prev => ({ ...prev, [media.url]: true }))}
+                    />
+                  </button>
                 )}
               </div>
             ))}
@@ -470,6 +545,14 @@ export function FeedCard({ item, compact = false }: FeedCardProps) {
           </div>
         )}
       </CardContent>
+
+      {lightbox && (
+        <ImageLightbox
+          images={lightbox.images}
+          initialIndex={lightbox.initialIndex}
+          onClose={() => setLightbox(null)}
+        />
+      )}
     </Card>
   )
 }

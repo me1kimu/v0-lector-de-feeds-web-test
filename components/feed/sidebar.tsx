@@ -15,7 +15,6 @@ import {
   Plus,
   Layers,
   Twitter,
-  Camera,
   Sparkles,
   Play
 } from 'lucide-react'
@@ -29,9 +28,10 @@ interface SidebarProps {
   collapsed?: boolean
   onToggleCollapse?: () => void
   onOpenChat?: () => void
+  showAiAssistant?: boolean
 }
 
-export function Sidebar({ collapsed = false, onOpenChat }: SidebarProps) {
+export function Sidebar({ collapsed = false, onOpenChat, showAiAssistant = false }: SidebarProps) {
   const { 
     sources, 
     activeFilter, 
@@ -75,24 +75,26 @@ export function Sidebar({ collapsed = false, onOpenChat }: SidebarProps) {
       </div>
       
       {/* AI Assistant Button */}
-      <div className="p-3 border-b border-border">
-        <Button 
-          variant="outline" 
-          size="sm" 
-          onClick={onOpenChat}
-          className={cn(
-            'w-full justify-start gap-2 bg-gradient-to-r from-primary/10 to-purple-500/10 border-primary/20 hover:border-primary/40 hover:bg-primary/15',
-            collapsed && 'px-0 justify-center'
-          )}
-        >
-          <Sparkles className="h-4 w-4 text-primary" />
-          {!collapsed && (
-            <span className="bg-gradient-to-r from-primary to-purple-500 bg-clip-text text-transparent font-medium">
-              Asistente IA
-            </span>
-          )}
-        </Button>
-      </div>
+      {showAiAssistant && (
+        <div className="p-3 border-b border-border">
+          <Button 
+            variant="outline" 
+            size="sm" 
+            onClick={onOpenChat}
+            className={cn(
+              'w-full justify-start gap-2 bg-gradient-to-r from-primary/10 to-purple-500/10 border-primary/20 hover:border-primary/40 hover:bg-primary/15',
+              collapsed && 'px-0 justify-center'
+            )}
+          >
+            <Sparkles className="h-4 w-4 text-primary" />
+            {!collapsed && (
+              <span className="bg-gradient-to-r from-primary to-purple-500 bg-clip-text text-transparent font-medium">
+                Asistente IA
+              </span>
+            )}
+          </Button>
+        </div>
+      )}
       
       {/* Actions */}
       <div className={cn('flex gap-2 p-3 border-b border-border', collapsed ? 'flex-col' : '')}>
@@ -123,28 +125,28 @@ export function Sidebar({ collapsed = false, onOpenChat }: SidebarProps) {
       
       {/* Navigation */}
       <ScrollArea className="flex-1 min-h-0 w-full">
-        <nav className="p-2">
+        <nav className="p-2 w-full min-w-0">
           {/* All feeds */}
           <button
             onClick={() => setActiveFilter('all')}
             className={cn(
-              'flex items-center gap-3 w-full px-3 py-2 rounded-lg text-sm transition-colors',
+              'flex items-center gap-3 w-full min-w-0 px-3 py-2 rounded-lg text-sm text-left transition-colors',
               activeFilter === 'all' && !activeSourceId
                 ? 'bg-sidebar-accent text-sidebar-accent-foreground font-medium'
                 : 'text-sidebar-foreground hover:bg-sidebar-accent/50'
             )}
           >
             <Layers className="h-4 w-4 shrink-0" />
-            {!collapsed && <span>Todos los feeds</span>}
+            {!collapsed && <span className="truncate">Todos los feeds</span>}
           </button>
           
           {/* Source types */}
           {activeTypes.map(type => (
-            <div key={type} className="mt-4">
+            <div key={type} className="mt-4 w-full min-w-0">
               <button
                 onClick={() => setActiveFilter(type)}
                 className={cn(
-                  'flex items-center gap-3 w-full px-3 py-2 rounded-lg text-sm transition-colors',
+                  'flex items-center gap-3 w-full min-w-0 px-3 py-2 rounded-lg text-sm text-left transition-colors',
                   activeFilter === type && !activeSourceId
                     ? 'bg-sidebar-accent text-sidebar-accent-foreground font-medium'
                     : 'text-sidebar-foreground hover:bg-sidebar-accent/50'
@@ -153,8 +155,8 @@ export function Sidebar({ collapsed = false, onOpenChat }: SidebarProps) {
                 {sourceTypeIcons[type]}
                 {!collapsed && (
                   <>
-                    <span className="flex-1 text-left">{sourceTypeLabels[type]}</span>
-                    <Badge variant="secondary" className="text-xs">
+                    <span className="flex-1 min-w-0 truncate text-left">{sourceTypeLabels[type]}</span>
+                    <Badge variant="secondary" className="text-xs shrink-0">
                       {sourcesByType[type].length}
                     </Badge>
                   </>
@@ -167,7 +169,7 @@ export function Sidebar({ collapsed = false, onOpenChat }: SidebarProps) {
                   key={source.id}
                   onClick={() => setActiveSourceId(source.id)}
                   className={cn(
-                    'flex items-center gap-2 w-full pl-9 pr-3 py-1.5 rounded-lg text-sm transition-colors',
+                    'flex items-center gap-2 w-full min-w-0 pl-9 pr-3 py-1.5 rounded-lg text-sm text-left transition-colors',
                     activeSourceId === source.id
                       ? 'bg-sidebar-accent text-sidebar-accent-foreground font-medium'
                       : 'text-muted-foreground hover:bg-sidebar-accent/50 hover:text-sidebar-foreground'
@@ -177,7 +179,7 @@ export function Sidebar({ collapsed = false, onOpenChat }: SidebarProps) {
                     'w-2 h-2 rounded-full shrink-0',
                     source.enabled ? 'bg-green-500' : 'bg-muted'
                   )} />
-                  <span className="truncate">{source.name}</span>
+                  <span className="min-w-0 flex-1 truncate">{source.name}</span>
                 </button>
               ))}
             </div>

@@ -39,14 +39,21 @@ export async function syncItemsLocally(
   source: FeedSource,
   options?: { updateExisting?: boolean },
 ): Promise<LocalSyncResult> {
-  const existingItems = await getAllItems()
-  const existingMap = new Map(
-    existingItems
-      .filter((item) => item.sourceId === source.id)
-      .map((item) => [item.id, item]),
-  )
+  const existingItems = (await getAllItems()).filter((item) => item.sourceId === source.id)
+  const existingMap = new Map(existingItems.map((item) => [item.id, item]))
+  const legacyByUri = new Map<string, FeedItem[]>()
+  if (source.type === 'bluesky') {
+    for (const item of existingItems) {
+      const uri = item.raw?.uri
+      if (typeof uri !== 'string' || item.id === `${source.id}-${uri}`) continue
+      const matches = legacyByUri.get(uri) || []
+      matches.push(item)
+      legacyByUri.set(uri, matches)
+    }
+  }
 
   const nextItems: FeedItem[] = []
+  const replacedIds = new Set<string>()
   let itemsAdded = 0
   let itemsUpdated = 0
   let itemsSkipped = 0
@@ -54,14 +61,22 @@ export async function syncItemsLocally(
   for (const item of items) {
     const id = generateExternalId(item)
     const syncHash = computeItemHash(item)
-    const existing = existingMap.get(id)
+    const uri = source.type === 'bluesky' ? item.raw?.uri : undefined
+    const cid = source.type === 'bluesky' ? item.raw?.cid : undefined
+    const legacy = typeof uri === 'string' ? legacyByUri.get(uri) || [] : []
+    const cidMatch = typeof cid === 'string' ? existingMap.get(`${source.id}-${cid}`) : undefined
+    const legacyMatches = cidMatch && !cidMatch.raw?.uri && !replacedIds.has(cidMatch.id)
+      ? [...legacy, cidMatch]
+      : legacy
+    const existing = existingMap.get(id) || legacyMatches[0]
 
     if (existing) {
-      if (existing.raw && (existing.raw as { syncHash?: string }).syncHash === syncHash && !options?.updateExisting) {
+      if (legacyMatches.length === 0 && existing.raw?.syncHash === syncHash && !options?.updateExisting) {
         itemsSkipped += 1
         continue
       }
 
+      for (const match of legacyMatches) replacedIds.add(match.id)
       itemsUpdated += 1
       nextItems.push({
         ...existing,
@@ -71,7 +86,8 @@ export async function syncItemsLocally(
         sourceType: (item.sourceType || source.type) as SourceType,
         sourceName: item.sourceName || source.name,
         raw: {
-          ...(item.raw || {}),
+          ...(source.type === 'bluesky' ? existing.raw : undefined),
+          ...item.raw,
           syncHash,
         },
       })
@@ -93,7 +109,7 @@ export async function syncItemsLocally(
   }
 
   if (nextItems.length > 0) {
-    await putItems(nextItems)
+    await putItems(nextItems, replacedIds)
   }
 
   return {

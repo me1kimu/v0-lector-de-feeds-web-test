@@ -1,6 +1,35 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { JSDOM } from 'jsdom'
 import type { FeedItem, FeedSource, MediaAttachment } from '@/lib/types'
+
+function decodeHtmlEntities(text: string): string {
+  const named = { nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }
+  // Some feeds escape numeric references once. Match that form in the original input.
+  return text.replace(/&(?:(?:amp;)?#(?:x([0-9a-f]+)|(\d+))|(nbsp|amp|lt|gt|quot|apos));/gi, (_, hex, dec, name) => {
+    if (name) return named[name.toLowerCase() as keyof typeof named]
+    const code = Number.parseInt(hex ?? dec, hex ? 16 : 10)
+    return code >= 0 && code <= 0x10ffff && (code < 0xd800 || code > 0xdfff)
+      ? String.fromCodePoint(code)
+      : '\uFFFD'
+  })
+}
+
+function htmlToPlainText(html: string): string {
+  let text = html
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(p|div|li|blockquote)>/gi, '\n')
+    .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '')
+    .replace(/<style\b[^<]*(?:(?!<\/style>)<[^<]*)*<\/style>/gi, '')
+
+  let previous: string
+  do {
+    previous = text
+    text = text.replace(/<[^>]+>/g, '')
+  } while (text !== previous)
+
+  return decodeHtmlEntities(text)
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+}
 
 interface MastodonStatus {
   id: string
@@ -210,7 +239,7 @@ export async function POST(request: NextRequest) {
         sourceId: source.id,
         sourceType: 'mastodon',
         sourceName: source.name,
-        content: new JSDOM(actualStatus.content).window.document.body.textContent || '',
+        content: htmlToPlainText(actualStatus.content),
         contentHtml: actualStatus.content,
         author: {
           name: actualStatus.account.display_name || actualStatus.account.username,

@@ -6,20 +6,20 @@ import {
   CloudSun,
   Layers,
   Twitter,
-  Camera,
   Play
 } from 'lucide-react'
+import { InstagramIcon } from '@/components/icons/instagram-icon'
 
 export const sourceTypeIcons: Record<SourceType, React.ReactNode> = {
-  rss: <Rss className="h-4 w-4" />,
-  mastodon: <AtSign className="h-4 w-4" />,
-  bluesky: <CloudSun className="h-4 w-4" />,
-  youtube: <Play className="h-4 w-4" />,
-  pixelfed: <Layers className="h-4 w-4" />,
-  instagram: <Camera className="h-4 w-4" />,
-  twitter: <Twitter className="h-4 w-4" />,
-  inkbunny: <Layers className="h-4 w-4" />,
-  finance: <Layers className="h-4 w-4" />
+  rss: <Rss className="h-4 w-4 shrink-0" />,
+  mastodon: <AtSign className="h-4 w-4 shrink-0" />,
+  bluesky: <CloudSun className="h-4 w-4 shrink-0" />,
+  youtube: <Play className="h-4 w-4 shrink-0" />,
+  pixelfed: <Layers className="h-4 w-4 shrink-0" />,
+  instagram: <InstagramIcon className="h-4 w-4 shrink-0" />,
+  twitter: <Twitter className="h-4 w-4 shrink-0" />,
+  inkbunny: <Layers className="h-4 w-4 shrink-0" />,
+  finance: <Layers className="h-4 w-4 shrink-0" />
 }
 
 export const sourceTypeLabels: Record<SourceType, string> = {
@@ -40,7 +40,7 @@ export const sourceTypeOptions: { value: SourceType; label: string; icon: React.
   { value: 'bluesky', label: 'Bluesky', icon: <CloudSun className="h-4 w-4" /> },
   { value: 'youtube', label: 'YouTube', icon: <Play className="h-4 w-4" />, description: 'Canal o usuario' },
   { value: 'twitter', label: 'Twitter/X', icon: <Twitter className="h-4 w-4" />, description: 'Solo perfiles públicos' },
-  { value: 'instagram', label: 'Instagram', icon: <Camera className="h-4 w-4" />, description: 'Solo perfiles públicos' },
+  { value: 'instagram', label: 'Instagram', icon: <InstagramIcon className="h-4 w-4" />, description: 'Solo perfiles públicos' },
 ]
 
 export function getSourceSubtitle(source: FeedSource): string {

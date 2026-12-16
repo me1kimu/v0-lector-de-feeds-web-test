@@ -63,7 +63,7 @@ async function withTransaction<T>(storeName: string, mode: IDBTransactionMode, w
     let result: T
 
     transaction.oncomplete = () => resolve(result)
-    transaction.onerror = () => reject(transaction.error || new Error('IndexedDB transaction failed'))
+    transaction.onabort = transaction.onerror = () => reject(transaction.error || new Error('IndexedDB transaction failed'))
 
     Promise.resolve(work(store)).then(
       (value) => {
@@ -95,6 +95,24 @@ export async function putSource(source: FeedSource): Promise<void> {
   await withTransaction(SOURCES_STORE, 'readwrite', (store) => requestToPromise(store.put(source)).then(() => undefined))
 }
 
+export async function putSources(sources: FeedSource[]): Promise<void> {
+  if (sources.length === 0) return
+
+  await withTransaction(SOURCES_STORE, 'readwrite', async (store) => {
+    for (const source of sources) {
+      await requestToPromise(store.put(source))
+    }
+    return undefined
+  })
+}
+
+export async function setSourceLastFetched(sourceId: string, lastFetched: number): Promise<void> {
+  await withTransaction(SOURCES_STORE, 'readwrite', async (store) => {
+    const source = await requestToPromise(store.get(sourceId)) as FeedSource | undefined
+    if (source) await requestToPromise(store.put({ ...source, lastFetched }))
+  })
+}
+
 export async function deleteSource(sourceId: string): Promise<void> {
   await withTransaction(SOURCES_STORE, 'readwrite', (store) => requestToPromise(store.delete(sourceId)).then(() => undefined))
 }
@@ -110,8 +128,11 @@ export async function getAllItems(): Promise<FeedItem[]> {
   })
 }
 
-export async function putItems(items: FeedItem[]): Promise<void> {
+export async function putItems(items: FeedItem[], replacedIds: Iterable<string> = []): Promise<void> {
   await withTransaction(ITEMS_STORE, 'readwrite', async (store) => {
+    for (const id of replacedIds) {
+      await requestToPromise(store.delete(id))
+    }
     for (const item of items) {
       await requestToPromise(store.put(item))
     }

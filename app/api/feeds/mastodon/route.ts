@@ -14,12 +14,19 @@ function decodeHtmlEntities(text: string): string {
 }
 
 function htmlToPlainText(html: string): string {
-  return decodeHtmlEntities(
-    html
-      .replace(/<br\s*\/?>/gi, '\n')
-      .replace(/<\/(p|div|li|blockquote)>/gi, '\n')
-      .replace(/<[^>]+>/g, '')
-  )
+  let text = html
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(p|div|li|blockquote)>/gi, '\n')
+    .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '')
+    .replace(/<style\b[^<]*(?:(?!<\/style>)<[^<]*)*<\/style>/gi, '')
+
+  let previous: string
+  do {
+    previous = text
+    text = text.replace(/<[^>]+>/g, '')
+  } while (text !== previous)
+
+  return decodeHtmlEntities(text)
     .replace(/\n{3,}/g, '\n\n')
     .trim()
 }

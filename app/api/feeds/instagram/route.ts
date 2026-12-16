@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import Parser from 'rss-parser'
+import { createHash } from 'node:crypto'
+import { decodeHTMLAttribute } from 'entities'
 import type { FeedSource, FeedItem, MediaAttachment } from '@/lib/types'
 import { logger } from '@/lib/logger'
 
@@ -7,9 +9,9 @@ const parser = new Parser({
   timeout: 10000,
   customFields: {
     item: [
-      ['media:content', 'mediaContent'],
+      ['media:content', 'mediaContent', { keepArray: true }],
       ['media:thumbnail', 'mediaThumbnail'],
-      ['enclosure', 'enclosure'],
+      ['enclosure', 'enclosures', { keepArray: true }],
       ['content:encoded', 'contentEncoded'],
       ['dc:creator', 'dcCreator'],
     ],
@@ -70,13 +72,13 @@ function buildRssBridgeUrl(username: string): string {
   return `https://wtf.roflcopter.fr/rss-bridge/?action=display&bridge=InstagramBridge&context=Username&u=${encodeURIComponent(username)}&media_type=all&direct_links=on&format=Mrss`
 }
 
-async function fetchFeedXml(url: string): Promise<string> {
+async function fetchFeedXml(url: string, timeout = 10000): Promise<string> {
   const response = await fetch(url, {
     headers: {
       'User-Agent': 'FeedReader/1.0',
       'Accept': 'application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.8',
     },
-    signal: AbortSignal.timeout(10000),
+    signal: AbortSignal.timeout(timeout),
   })
 
   if (!response.ok) {
@@ -92,7 +94,7 @@ export async function POST(request: NextRequest) {
     const { source } = body as { source: FeedSource }
 
     const bridgeTarget = source?.url ? buildSafeBridgeUrl(source.url) : null
-    const username = extractInstagramUsername(source) || bridgeTarget?.handleFromUrl
+    const username = bridgeTarget?.handleFromUrl || extractInstagramUsername(source)
 
     if (!bridgeTarget && !username) {
       return NextResponse.json(
@@ -101,22 +103,21 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    let xmlText: string
+    let items: FeedItem[]
     if (bridgeTarget) {
+      const canFallback = bridgeTarget.host === 'rss-bridge.org' && username
       try {
-        xmlText = await fetchFeedXml(bridgeTarget.url)
+        // Reserve time for the fallback within the store's 15-second request budget.
+        const xml = await fetchFeedXml(bridgeTarget.url, canFallback ? 4000 : undefined)
+        items = await parseInstagramXml(xml, source, username)
       } catch (primaryErr) {
-        if (bridgeTarget.host === 'rss-bridge.org' && username) {
-          xmlText = await fetchFeedXml(buildRssBridgeUrl(username))
-        } else {
-          throw primaryErr
-        }
+        if (!canFallback) throw primaryErr
+        items = await parseInstagramXml(await fetchFeedXml(buildRssBridgeUrl(canFallback)), source, username)
       }
     } else {
-      xmlText = await fetchFeedXml(buildRssBridgeUrl(username!))
+      items = await parseInstagramXml(await fetchFeedXml(buildRssBridgeUrl(username!)), source, username)
     }
 
-    const items = await parseInstagramXml(xmlText, source, username)
     return NextResponse.json({ items })
   } catch (error) {
     logger.error('Instagram', 'Instagram fetch error', error)
@@ -177,11 +178,7 @@ async function parseInstagramXml(xml: string, source: FeedSource, fallbackHandle
       }
     }
 
-    const enclosures = Array.isArray(itemRecord.enclosure)
-      ? itemRecord.enclosure
-      : itemRecord.enclosure
-        ? [itemRecord.enclosure]
-        : []
+    const enclosures = Array.isArray(itemRecord.enclosures) ? itemRecord.enclosures : []
 
     for (const entry of enclosures) {
       const enc = entry as Record<string, unknown>
@@ -196,14 +193,12 @@ async function parseInstagramXml(xml: string, source: FeedSource, fallbackHandle
     }
 
     const rawDescription =
-      (itemRecord.contentEncoded as string) ||
-      item.content ||
-      (itemRecord.summary as string) ||
-      ''
+      [itemRecord.contentEncoded, item.content, itemRecord.summary]
+        .find((value): value is string => typeof value === 'string' && value.trim().length > 0) || ''
 
-    const imgMatches = rawDescription.matchAll(/<img[^>]*src="([^"]+)"[^>]*\/?>/gi)
+    const imgMatches = rawDescription.matchAll(/<img\b[^>]*?\ssrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))[^>]*>/gi)
     for (const imgMatch of imgMatches) {
-      const url = imgMatch[1]
+      const url = decodeHTMLAttribute(imgMatch[1] ?? imgMatch[2] ?? imgMatch[3])
       if (url && !media.some((m) => m.url === url)) {
         media.push({
           type: 'image',
@@ -240,8 +235,12 @@ async function parseInstagramXml(xml: string, source: FeedSource, fallbackHandle
       fallbackHandle ||
       'Instagram User'
 
+    const itemKey = guid || item.link || createHash('sha256')
+      .update(JSON.stringify([item.title, item.pubDate || item.isoDate, rawDescription, media.map((entry) => entry.url)]))
+      .digest('hex')
+
     items.push({
-      id: `instagram-${source.id}-${guid || item.link || item.title || publishedAt}`,
+      id: `instagram-${source.id}-${itemKey}`,
       sourceId: source.id,
       sourceType: 'instagram',
       sourceName: source.name || channelTitle,

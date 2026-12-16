@@ -18,8 +18,10 @@ import {
   putNotification,
   putSource,
   putSources,
+  setSourceLastFetched,
   setSettings,
 } from './local-db'
+import { extractInstagramHandle, normalizeInstagramHandle } from './instagram-source'
 import { cleanupLocalItems, syncItemsLocally } from './local-feed-sync'
 
 interface AuthUser {
@@ -191,6 +193,7 @@ export const useFeedStore = create<FeedStore>((set, get) => ({
       await get().loadSources()
     } catch (error) {
       logger.error('Store', 'Error adding sources batch', error)
+      throw error
     }
   },
 
@@ -199,10 +202,17 @@ export const useFeedStore = create<FeedStore>((set, get) => ({
       const source = get().sources.find((entry) => entry.id === id)
       if (!source) return
 
-      await putSource({
-        ...source,
-        ...updates,
-      })
+      const nextSource = { ...source, ...updates }
+      if (source.type === 'instagram' && 'credentials' in updates) {
+        const previousHandle = normalizeInstagramHandle(source.credentials?.handle)?.toLowerCase()
+        const nextHandle = normalizeInstagramHandle(nextSource.credentials?.handle)?.toLowerCase()
+        const urlHandle = extractInstagramHandle(source.url || '')?.toLowerCase()
+        if (nextHandle && nextHandle !== previousHandle && nextHandle !== urlHandle
+          && nextSource.url?.trim() === source.url?.trim()) {
+          nextSource.url = ''
+        }
+      }
+      await putSource(nextSource)
 
       await get().loadSources()
     } catch (error) {
@@ -379,10 +389,7 @@ export const useFeedStore = create<FeedStore>((set, get) => ({
         }
       }
 
-      await putSource({
-        ...source,
-        lastFetched: Date.now(),
-      })
+      await setSourceLastFetched(source.id, Date.now())
 
       if (!options?.skipReload) {
         await get().loadSources()
@@ -424,7 +431,11 @@ export const useFeedStore = create<FeedStore>((set, get) => ({
       })
 
       await Promise.allSettled(workers)
-      await cleanupLocalItems(30)
+      try {
+        await cleanupLocalItems(30)
+      } catch (error) {
+        logger.error('Store', 'Error cleaning up local items after refreshing sources', error)
+      }
       await Promise.all([get().loadSources(), get().loadItems({ limit: 100 })])
     } finally {
       set({ isLoading: false, refreshProgress: null })

@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useRef } from 'react'
+import { extractInstagramHandle } from '@/lib/instagram-source'
 import { useFeedStore } from '@/lib/store'
 import type { FeedSource, SourceType, SourceCredentials } from '@/lib/types'
 import { sourceTypeOptions, sourceTypeIcons, getSourceSubtitle } from '@/lib/source-utils'
@@ -93,28 +94,6 @@ function detectSourceType(url: string, htmlUrl?: string): SourceType {
   return 'rss'
 }
 
-function extractInstagramHandle(xmlUrl: string, htmlUrl?: string): string | undefined {
-  for (const candidate of [xmlUrl, htmlUrl]) {
-    if (!candidate) continue
-    try {
-      const parsed = new URL(candidate)
-      const bridgeUser = parsed.searchParams.get('u')?.trim().replace(/^@/, '')
-      if (bridgeUser) return bridgeUser
-
-      const host = parsed.hostname.toLowerCase()
-      if (host === 'instagram.com' || host.endsWith('.instagram.com')) {
-        const firstPart = parsed.pathname.split('/').filter(Boolean)[0]
-        if (firstPart && !['p', 'reel', 'stories', 'explore'].includes(firstPart)) {
-          return firstPart.replace(/^@/, '')
-        }
-      }
-    } catch {
-      // Ignore malformed URLs
-    }
-  }
-  return undefined
-}
-
 function sanitizeOpmlXml(input: string): string {
   // Block XML features that are unnecessary for OPML import and may be abused.
   // We keep content as plain OPML XML (outlines/attributes) and reject advanced XML features.
@@ -159,20 +138,12 @@ function sanitizeOpmlXml(input: string): string {
 }
 
 function decodeXmlEntities(value: string): string {
-  return value
-    .replace(/&#x([a-fA-F0-9]+);/g, (_, hex) => {
-      const cp = Number.parseInt(hex, 16)
-      return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : ''
-    })
-    .replace(/&#(\d+);/g, (_, dec) => {
-      const cp = Number.parseInt(dec, 10)
-      return Number.isFinite(cp) && cp > 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : ''
-    })
-    .replace(/&quot;/g, '"')
-    .replace(/&apos;/g, "'")
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&amp;/g, '&')
+  const named = { quot: '"', apos: "'", lt: '<', gt: '>', amp: '&' }
+  return value.replace(/&(?:#x([a-fA-F0-9]+)|#(\d+)|(quot|apos|lt|gt|amp));/g, (_, hex, dec, name) => {
+    if (name) return named[name as keyof typeof named]
+    const cp = Number.parseInt(hex ?? dec, hex ? 16 : 10)
+    return cp > 0 && cp <= 0x10ffff && (cp < 0xd800 || cp > 0xdfff) ? String.fromCodePoint(cp) : ''
+  })
 }
 
 function parseAndValidateOpmlXml(input: string): Array<{ title?: string; url?: string; htmlUrl?: string }> {
@@ -495,12 +466,12 @@ function SourceItem({ source, onUpdate, onDelete }: SourceItemProps) {
     setEditing(false)
   }
 
-  const handleCancel = () => {
+  const toggleEditor = () => {
     setName(source.name)
     setUrl(source.url || '')
     setRefreshInterval(source.refreshInterval)
     setCredentials(source.credentials || {})
-    setEditing(false)
+    setEditing(!editing)
   }
 
   return (
@@ -526,7 +497,7 @@ function SourceItem({ source, onUpdate, onDelete }: SourceItemProps) {
               variant="ghost"
               size="icon"
               className="h-8 w-8"
-              onClick={() => editing ? handleCancel() : setEditing(true)}
+              onClick={toggleEditor}
             >
               {editing ? <X className="h-4 w-4" /> : <Pencil className="h-4 w-4" />}
             </Button>
@@ -543,7 +514,7 @@ function SourceItem({ source, onUpdate, onDelete }: SourceItemProps) {
               <Input value={name} onChange={(e) => setName(e.target.value)} />
             </Field>
 
-            {source.type === 'rss' && (
+            {(source.type === 'rss' || source.type === 'instagram') && (
               <Field>
                 <FieldLabel>URL del Feed</FieldLabel>
                 <Input
@@ -551,6 +522,9 @@ function SourceItem({ source, onUpdate, onDelete }: SourceItemProps) {
                   onChange={(e) => setUrl(e.target.value)}
                   placeholder="https://example.com/feed.xml"
                 />
+                {source.type === 'instagram' && (
+                  <FieldDescription>Si cambias el usuario, se usará su feed predeterminado salvo que ingreses una URL nueva.</FieldDescription>
+                )}
               </Field>
             )}
 
@@ -702,7 +676,7 @@ function SourceItem({ source, onUpdate, onDelete }: SourceItemProps) {
               </AlertDialog>
 
               <div className="flex gap-2">
-                <Button variant="outline" size="sm" onClick={handleCancel}>
+                <Button variant="outline" size="sm" onClick={toggleEditor}>
                   Cancelar
                 </Button>
                 <Button size="sm" onClick={handleSave}>
@@ -727,7 +701,6 @@ export function SettingsPanel() {
     sources,
     addSource,
     addSources,
-    loadSources,
     updateSource,
     deleteSource,
     deleteAllSources
@@ -994,8 +967,14 @@ export function SettingsPanel() {
 
                         setImportProgress(50)
                         setImportStatusText(`Guardando ${totalInserted} de ${total} fuentes...`)
-                        await addSources(sourcesToInsert)
-                        await loadSources()
+                        try {
+                          await addSources(sourcesToInsert)
+                        } catch {
+                          setImportProgress(null)
+                          setImportStatusText(null)
+                          toastState.toast({ title: 'Error al importar OPML', description: 'No se pudieron guardar las fuentes. Inténtalo de nuevo.', variant: 'destructive' })
+                          return
+                        }
 
                         setImportProgress(100)
                         setImportStatusText(`Finalizado. Insertadas: ${totalInserted}. Omitidas: ${totalSkipped}`)

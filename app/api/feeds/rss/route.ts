@@ -11,9 +11,9 @@ const parser = new Parser({
   },
   customFields: {
     item: [
-      ['media:content', 'mediaContent'],
-      ['media:thumbnail', 'mediaThumbnail'],
-      ['enclosure', 'enclosure'],
+      ['media:content', 'mediaContent', { keepArray: true }],
+      ['media:thumbnail', 'mediaThumbnail', { keepArray: true }],
+      ['enclosure', 'enclosures', { keepArray: true }],
       ['content:encoded', 'contentEncoded'],
       ['dc:creator', 'dcCreator'],
     ]
@@ -35,17 +35,23 @@ function parsePublishedAt(isoDate?: string, pubDate?: string): number {
   return Number.isFinite(ts) ? ts : Date.now()
 }
 
+function thumbnailUrl(entry: unknown): string | undefined {
+  const node = entry as { $?: { url?: string } } | undefined
+  return node?.$?.url
+}
+
 export async function POST(request: NextRequest) {
-  let sourceUrl = ''
+  let hostname: string | undefined
 
   try {
     const { source } = await request.json() as { source: FeedSource }
-    sourceUrl = source?.url || ''
+    const sourceUrl = source?.url
 
     if (!sourceUrl) {
       return NextResponse.json({ error: 'URL is required' }, { status: 400 })
     }
 
+    hostname = new URL(sourceUrl).hostname
     const feed = await parser.parseURL(sourceUrl)
 
     const items: FeedItem[] = feed.items.map((item) => {
@@ -69,35 +75,14 @@ export async function POST(request: NextRequest) {
           media.push({
             type: isVideo ? 'video' : isAudio ? 'audio' : 'image',
             url: attrs.url,
+            previewUrl: Array.isArray(mc['media:thumbnail']) ? thumbnailUrl(mc['media:thumbnail'][0]) : undefined,
             width: attrs.width ? parseInt(attrs.width, 10) : undefined,
             height: attrs.height ? parseInt(attrs.height, 10) : undefined,
           })
         }
       }
 
-      const mediaThumbnails = Array.isArray(itemRecord.mediaThumbnail)
-        ? itemRecord.mediaThumbnail
-        : itemRecord.mediaThumbnail
-          ? [itemRecord.mediaThumbnail]
-          : []
-
-      for (const entry of mediaThumbnails) {
-        const mt = entry as Record<string, unknown>
-        const attrs = (mt.$ || mt) as Record<string, string>
-        if (attrs?.url && !media.some((m) => m.url === attrs.url)) {
-          media.push({
-            type: 'image',
-            url: attrs.url,
-            previewUrl: attrs.url,
-          })
-        }
-      }
-
-      const enclosures = Array.isArray(itemRecord.enclosure)
-        ? itemRecord.enclosure
-        : itemRecord.enclosure
-          ? [itemRecord.enclosure]
-          : []
+      const enclosures = Array.isArray(itemRecord.enclosures) ? itemRecord.enclosures : []
 
       for (const entry of enclosures) {
         const enc = entry as Record<string, unknown>
@@ -124,13 +109,27 @@ export async function POST(request: NextRequest) {
       // Use full content if available, otherwise use description
       const contentHtml = fullContentHtml || descriptionHtml
 
-      // Extract images from content
+      const primaryAttachment = media.length === 1 ? media[0] : undefined
+      // Extract images from content when there is no image attachment.
       const imgMatches = contentHtml.match(/<img[^>]+src="([^"]+)"[^>]*>/gi)
-      if (imgMatches && media.length === 0) {
+      if (imgMatches && !media.some((entry) => entry.type === 'image')) {
         for (const imgMatch of imgMatches.slice(0, 4)) {
           const srcMatch = imgMatch.match(/src="([^"]+)"/)
           if (srcMatch && !media.some((m) => m.url === srcMatch[1])) {
             media.push({ type: 'image', url: srcMatch[1] })
+          }
+        }
+      }
+
+      const thumbnailUrls = Array.isArray(itemRecord.mediaThumbnail)
+        ? itemRecord.mediaThumbnail.map(thumbnailUrl).filter((url): url is string => Boolean(url))
+        : []
+      if (primaryAttachment && thumbnailUrls.length === 1) {
+        primaryAttachment.previewUrl ||= thumbnailUrls[0]
+      } else if (!media.some((entry) => entry.type === 'image')) {
+        for (const url of new Set(thumbnailUrls)) {
+          if (!media.some((entry) => entry.url === url || entry.previewUrl === url)) {
+            media.push({ type: 'image', url, previewUrl: url })
           }
         }
       }
@@ -181,7 +180,9 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ items, feedTitle: feed.title })
   } catch (error) {
     const msg = error instanceof Error ? error.message : 'Unknown error'
-    logger.error('RSS', `RSS feed error for URL ${sourceUrl}`, error)
+    // Parser diagnostics can include the input URL, redirects, or feed content.
+    const status = /^Status code (\d{3})$/.exec(msg)?.[1]
+    logger.error('RSS', 'RSS feed fetch or parse failed', undefined, { hostname, status })
     return NextResponse.json(
       { error: 'Failed to fetch RSS feed', details: msg },
       { status: 500 }

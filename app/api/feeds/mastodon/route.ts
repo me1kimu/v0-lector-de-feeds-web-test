@@ -2,21 +2,15 @@ import { NextRequest, NextResponse } from 'next/server'
 import type { FeedItem, FeedSource, MediaAttachment } from '@/lib/types'
 
 function decodeHtmlEntities(text: string): string {
-  return text
-    .replace(/&nbsp;/gi, ' ')
-    .replace(/&amp;/gi, '&')
-    .replace(/&lt;/gi, '<')
-    .replace(/&gt;/gi, '>')
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;|&apos;/gi, "'")
-    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => {
-      const code = Number.parseInt(hex, 16)
-      return Number.isFinite(code) ? String.fromCodePoint(code) : ''
-    })
-    .replace(/&#(\d+);/g, (_, dec) => {
-      const code = Number.parseInt(dec, 10)
-      return Number.isFinite(code) ? String.fromCodePoint(code) : ''
-    })
+  const named = { nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }
+  // Some feeds escape numeric references once. Match that form in the original input.
+  return text.replace(/&(?:(?:amp;)?#(?:x([0-9a-f]+)|(\d+))|(nbsp|amp|lt|gt|quot|apos));/gi, (_, hex, dec, name) => {
+    if (name) return named[name.toLowerCase() as keyof typeof named]
+    const code = Number.parseInt(hex ?? dec, hex ? 16 : 10)
+    return code >= 0 && code <= 0x10ffff && (code < 0xd800 || code > 0xdfff)
+      ? String.fromCodePoint(code)
+      : '\uFFFD'
+  })
 }
 
 function htmlToPlainText(html: string): string {

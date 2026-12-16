@@ -170,24 +170,21 @@ export function FeedCard({ item, compact = false }: FeedCardProps) {
     if (!(target instanceof HTMLImageElement)) return
     if (target.closest('a')) return
 
-    const container = event.currentTarget
-    const imgs = Array.from(container.querySelectorAll('img')).filter(
-      (img) => !img.closest('a')
-    )
-    const images: LightboxImage[] = imgs
-      .map((img) => ({
-        src: img.currentSrc || img.getAttribute('src') || img.src,
-        alt: img.alt || item.title || undefined,
+    const entries = Array.from(event.currentTarget.querySelectorAll('img'))
+      .filter((node) => !node.closest('a'))
+      .map((node) => ({
+        node,
+        src: node.currentSrc || node.getAttribute('src') || node.src,
+        alt: node.alt || item.title || undefined,
       }))
       .filter((entry) => Boolean(entry.src))
 
-    const clickedSrc = target.currentSrc || target.getAttribute('src') || target.src
-    const clickedIndex = imgs.indexOf(target)
-    if (images.length > 0) {
+    const clickedIndex = entries.findIndex((entry) => entry.node === target)
+    if (clickedIndex >= 0) {
       event.preventDefault()
       setLightbox({
-        images,
-        initialIndex: clickedIndex >= 0 ? clickedIndex : Math.max(0, images.findIndex((img) => img.src === clickedSrc)),
+        images: entries.map(({ src, alt }) => ({ src, alt })),
+        initialIndex: clickedIndex,
       })
     }
   }
@@ -398,7 +395,7 @@ export function FeedCard({ item, compact = false }: FeedCardProps) {
         <div 
           onClick={handleContentClick}
           className={cn(
-            'mt-2 text-foreground leading-relaxed',
+            'mt-2 text-foreground leading-relaxed wrap-anywhere [&_pre]:whitespace-pre-wrap',
             compact && !expanded && 'line-clamp-3'
           )}
         >

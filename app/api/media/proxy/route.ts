@@ -129,18 +129,22 @@ export async function GET(request: NextRequest) {
     upstreamHeaders.set('Range', range)
   }
 
+  const controller = new AbortController()
+  const headerTimeout = setTimeout(() => controller.abort(), 10000)
   let upstreamResponse: Response
   try {
     upstreamResponse = await fetch(parsedTarget.url.toString(), {
       headers: upstreamHeaders,
       redirect: 'error',
-      signal: AbortSignal.timeout(10000),
+      signal: AbortSignal.any([controller.signal, request.signal]),
     })
   } catch (error) {
     return NextResponse.json(
       { error: error instanceof Error ? error.message : 'Upstream media request failed' },
       { status: 502 }
     )
+  } finally {
+    clearTimeout(headerTimeout)
   }
 
   if (!upstreamResponse.ok && upstreamResponse.status !== 206) {

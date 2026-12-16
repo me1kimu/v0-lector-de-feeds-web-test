@@ -45,6 +45,7 @@ export function ImageLightbox({
     }
 
     const handleClose = () => {
+      if (dialog.open) return
       dialog.returnValue = ''
       onCloseRef.current()
     }

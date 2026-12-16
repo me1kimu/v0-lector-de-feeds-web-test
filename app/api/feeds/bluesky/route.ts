@@ -70,8 +70,11 @@ async function fetchBlueskyRssFallback(actor: string, source: FeedSource): Promi
     const parsedTs = rawDate ? new Date(rawDate).getTime() : Date.now()
     const publishedAt = Number.isFinite(parsedTs) ? parsedTs : Date.now()
 
+    // Bluesky publishes the post's AT URI in its RSS GUID.
+    const uri = item.guid?.startsWith('at://') ? item.guid : undefined
+
     return {
-      id: `${source.id}-${item.guid || item.link || publishedAt}`,
+      id: `${source.id}-${uri || item.guid || item.link || publishedAt}`,
       sourceId: source.id,
       sourceType: 'bluesky',
       sourceName: source.name || feed.title || 'Bluesky',
@@ -83,7 +86,7 @@ async function fetchBlueskyRssFallback(actor: string, source: FeedSource): Promi
       },
       url: item.link,
       publishedAt,
-      raw: item as unknown as Record<string, unknown>,
+      raw: { ...item, uri },
     }
   })
 }
@@ -179,7 +182,7 @@ function mapBlueskyFeed(
     const publishedAt = Number.isFinite(parsedTs) ? parsedTs : Date.now()
 
     return {
-      id: `${source.id}-${post.cid}`,
+      id: `${source.id}-${post.uri}`,
       sourceId: source.id,
       sourceType: 'bluesky',
       sourceName: source.name,
